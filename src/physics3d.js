@@ -12,7 +12,7 @@ export const SETTINGS = {
     maxPull: 0.18, // metres of drag on the tabletop for 100% force
     cancelPull: 0.012, // release closer than this to the start = cancel
     curve: 1.0, // speed ∝ force^curve: low end gentle, top end strong
-    maxSpeed: 2.15, // launch speed (m/s) at 100% for a pen of refMass
+    maxSpeed: 1.55, // launch speed (m/s) at 100% for a pen of refMass
     refMass: 0.010, // the gel pen
     massExponent: 0.5, // heavier pens launch slower: × (refMass/mass)^this
   },
