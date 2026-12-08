@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {randomBytes,randomInt} from 'node:crypto';
+import {randomBytes,randomInt,createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 import {initPhysics,createMatch,stepMatch,fire,PENS} from './src/physics3d.js';
 await initPhysics();
@@ -19,6 +19,46 @@ const server=http.createServer(async(req,res)=>{
 function ownerOf(req){return /(?:^|; )penPlayer=([a-f0-9]{48})(?:;|$)/.exec(req.headers.cookie||'')?.[1];}
 const rooms=new Map(),queue=new Map(),moving=new Set();
 const retentionMs=5*60*1000;
+// Restart recovery: clients keep a signed copy of their room's last resting state and hand it back
+// if the server restarts. Set RESUME_SECRET (stable across deploys) or recovery only works within one process.
+const resumeSecret=process.env.RESUME_SECRET||randomBytes(32).toString('hex');
+const resumeMaxAge=30*60*1000;
+const hash=v=>createHash('sha256').update(String(v)).digest('hex');
+const sign=data=>createHmac('sha256',resumeSecret).update(data).digest('base64url');
+function seal(r){
+  if(r.phase==='moving')return undefined;
+  if(r.sealedRevision===r.revision)return r.sealed; // only re-sign when the room actually changed
+  const body={code:r.code,quick:r.quick,phase:r.phase,turn:r.turn,round:r.round,revision:r.revision,at:Date.now(),
+    seats:r.seats.map(s=>({o:s.ownerHash??hash(s.owner),t:s.tokenHash??hash(s.token),pick:s.pick,ready:s.ready})),
+    result:r.final?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
+  const data=Buffer.from(JSON.stringify(body)).toString('base64url');
+  r.sealedRevision=r.revision;
+  return r.sealed=data+'.'+sign(data);
+}
+function unseal(blob,code,owner,token){
+  if(typeof blob!=='string'||blob.length>3000)return null;
+  const [data,sig]=blob.split('.');
+  if(!data||!sig)return null;
+  const want=Buffer.from(sign(data)),got=Buffer.from(sig);
+  if(want.length!==got.length||!timingSafeEqual(want,got))return null;
+  let b;try{b=JSON.parse(Buffer.from(data,'base64url'));}catch{return null;}
+  if(b.code!==code||Date.now()-b.at>resumeMaxAge||rooms.has(code))return null;
+  if(!b.seats.some(s=>s.o===hash(owner)&&s.t===hash(token)))return null;
+  return b;
+}
+function restore(b){
+  const r={code:b.code,quick:b.quick,phase:b.phase,turn:b.turn,round:b.round,revision:b.revision,lastLeft:Date.now(),
+    seats:b.seats.map(s=>({owner:null,token:null,ownerHash:s.o,tokenHash:s.t,pick:s.pick,ready:s.ready}))};
+  if(b.phase==='over'){r.final={board:b.board,result:b.result};r.endedAt=Date.now();}
+  else if(b.board){
+    r.match=createMatch(r.seats.map(s=>s.pick));
+    r.match.pens.forEach((p,i)=>{const {t,q,fallen}=b.board[i];p.fallen=fallen;
+      p.body.setTranslation(t,true);p.body.setRotation(q,true);p.body.setLinvel({x:0,y:0,z:0},true);p.body.setAngvel({x:0,y:0,z:0},true);});
+  }
+  rooms.set(r.code,r);return r;
+}
+// a seat restored from a resume blob only knows hashes until its player reconnects
+const owns=(s,owner,token)=>s.token?s.token===token&&s.owner===owner:s.tokenHash===hash(token)&&s.ownerHash===hash(owner);
 function newRoom(quick=false){
   let code;
   if(quick)code=randomBytes(16).toString('hex');
@@ -38,11 +78,11 @@ function begin(r){
   for(let i=0;i<30;i++)stepMatch(r.match);
 }
 
-const ws=new WebSocketServer({server,path:'/play',maxPayload:2048});
+const ws=new WebSocketServer({server,path:'/play',maxPayload:4096});
 function snapshot(r){
   return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,shot:r.phase==='moving'?r.shot:undefined,
     picks:r.seats.map(s=>s.pick),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
-    result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
+    resume:seal(r),result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
 function publish(r){
   const data=JSON.stringify(snapshot(r));
@@ -61,6 +101,7 @@ ws.on('connection',(socket,req)=>{
       s.socket.send(JSON.stringify({error:'This seat is now open in another tab.'}));
       s.socket.close();
     }
+    if(!s.token){s.owner=owner;s.token=s.pendingToken;delete s.ownerHash;delete s.tokenHash;}
     s.socket=socket;
     socket.send(JSON.stringify({seat:r.seats.indexOf(s),token:s.token,code:r.code,quick:r.quick}));
   }
@@ -80,8 +121,10 @@ ws.on('connection',(socket,req)=>{
     if(!room){
       if(!owner)return fail('Enable cookies and refresh to play online.');
       if(m.type==='cancel'){if(queue.get(owner)?.socket===socket)queue.delete(owner);return;}
-      const r0=m.type==='join'?rooms.get(m.code):null;
-      const reclaim=r0?.seats.find(s=>s.token===m.token && s.owner===owner);
+      let r0=m.type==='join'?rooms.get(m.code):null;
+      if(!r0 && m.type==='join' && typeof m.token==='string'){const b=unseal(m.resume,m.code,owner,m.token);if(b)r0=restore(b);}
+      const reclaim=r0?.seats.find(s=>owns(s,owner,m.token));
+      if(reclaim && !reclaim.token)reclaim.pendingToken=m.token;
       if(reclaim){attach(r0,reclaim);return publish(r0);}
       if(m.type==='join' && (!r0 || r0.quick))return fail(/^\d{4}$/.test(m.code)?'Room not found or expired.':'Invalid room code. Enter four digits.');
       if(queue.has(owner)){
@@ -112,7 +155,7 @@ ws.on('connection',(socket,req)=>{
         begin(r);
       }
     }else if(r.phase==='over' && m.type==='rematch'){
-      for(const other of rooms.values())if(other!==r && other.phase!=='over' && other.seats.some(s=>r.seats.some(player=>player.owner===s.owner)))
+      for(const other of rooms.values())if(other!==r && other.phase!=='over' && other.seats.some(s=>s.owner && r.seats.some(player=>player.owner===s.owner)))
         return fail('A player has already entered another match.');
       dispose(r);r.final=null;r.phase='lobby';r.revision++;r.seats.forEach(s=>s.ready=false);
     }else if(m.type==='shot' && r.phase==='aim' && r.seats[r.turn]===seat && r.seats.every(s=>s.socket)){
@@ -135,11 +178,14 @@ setInterval(()=>{
       for(const s of r.seats)if(s.socket?.readyState===1)s.socket.send(JSON.stringify({error:'Room expired.'}));
     }
   }
+},15000).unref();
+// heartbeat: a silent connection is dropped within ~8 s so the opponent is told quickly
+setInterval(()=>{
   for(const socket of ws.clients){
     if(!socket.alive){socket.terminate();continue;}
     socket.alive=false;socket.ping();
   }
-},15000).unref();
+},4000).unref();
 let tick=0;
 setInterval(()=>{
   tick++;

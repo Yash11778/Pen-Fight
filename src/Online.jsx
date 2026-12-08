@@ -19,7 +19,7 @@ export default function Online({game,leave,mode}){
       notify('Connecting…');
       const url=new URL('/play',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
       const conn=socket.current=new WebSocket(url);
-      conn.onopen=()=>conn.send(JSON.stringify({...join,token:sessionStorage.getItem('seat-'+join.code)}));
+      conn.onopen=()=>conn.send(JSON.stringify({...join,token:sessionStorage.getItem('seat-'+join.code),resume:join.code&&sessionStorage.getItem('resume-'+join.code)||undefined}));
       conn.onmessage=e=>{
         if(stopped)return;
         const msg=JSON.parse(e.data);
@@ -33,6 +33,7 @@ export default function Online({game,leave,mode}){
           return;
         }
         latest.current=msg;
+        if(msg.resume&&join.code)sessionStorage.setItem('resume-'+join.code,msg.resume); // lets the match survive a server restart
         notify(msg.connected.includes(false)?'Opponent disconnected. Waiting for them to reconnect.':'');
         if(msg.board)game.current.receiveBoard(msg,identity,shot=>send({type:'shot',...shot}));
         else if(game.current.phase!=='idle')game.current.toMenu();
