@@ -23,10 +23,24 @@ Open http://localhost:3000. The Node process serves both the Vite build and the 
 3. Open the same assigned HTTPS address on both phones. The browser upgrades the site's origin to WSS and uses the path `/play`. Keep the static build and multiplayer server on this single service. No build-time backend address or localhost fallback is used.
 4. Test a Friends match using the copied code, finish the match, then return Home. Choose Quick Match on both phones and confirm opposite turns. Use separate browser profiles when testing on one computer. The server uses a first-party browser cookie to keep multiple tabs from matching each other, plus a separate session credential to restore a seat on refresh.
 
-The server keeps rooms in memory. Refresh in the same browser tab to reclaim your seat. Empty rooms expire after five minutes. Restarting or redeploying clears rooms. Render Free services can sleep after 15 minutes without inbound traffic and may take about a minute to wake. [Render free hosting](https://render.com/docs/free)
+The server keeps rooms in memory. Refresh in the same browser tab to reclaim your seat. Disconnected seats have five minutes to return. Finished rooms retain the final board for five minutes for rematches. The cleanup sweep runs every 15 seconds. Restarting or redeploying clears rooms. Render Free services can sleep after 15 minutes without inbound traffic and may take about a minute to wake. [Render free hosting](https://render.com/docs/free)
 
 ## Local verification
 
 With Chrome installed and the production server running, run `node scripts/match.mjs` for the two-session browser check and `node scripts/profile.mjs http://127.0.0.1:3000` for a 90-frame mobile viewport sample. Both accept a different base URL as their first argument.
 
 Run `node scripts/queue.mjs` against the same server to check matchmaking and multi-tab isolation.
+
+## 50-player capacity test
+
+Run against a dedicated game server with an empty Quick Match queue. From a checkout with dependencies installed, this command runs 50 simulated players for at least ten minutes. Replace the example origin with the server under test.
+
+```sh
+npm run load -- https://YOUR-TEST-SERVICE.onrender.com
+```
+
+The driver obtains real browser cookies, creates 13 private rooms and 12 Quick Matches, sends shots from both seats, repeats each shot message, checks the exact turn revision and winner on both clients, and requests rematches. All 25 matches fire together at the start. Each guest drops its connection and reclaims its seat with the original cookie and seat credential. During active play, the driver checks the room identifier on every tagged snapshot. It times acknowledgements from release to the first authoritative moving snapshot for that shot. A warm one-match baseline precedes the timed run. A failed correctness check or p95 above 150 ms gives a nonzero exit status.
+
+Run the driver in the server region for the latency acceptance check. A remote laptop measures its full internet round trip. `LOAD_SECONDS` and `LOAD_MATCHES` override the 600-second and 25-match defaults for shorter diagnostics. On a local Unix machine set `SERVER_PID` to the Node server's PID to sample its CPU percentage and resident memory every two seconds. For mobile viewport measurements run `node scripts/load-render.mjs https://YOUR-TEST-SERVICE.onrender.com` from a machine with Chrome installed while the capacity test is active.
+
+The tested Render topology is one Free Node Web Service in Oregon, with in-memory matchmaking, rooms and authoritative Rapier physics. Use `npm start` for normal hosting. On a dedicated temporary test deployment, `node scripts/host-soak.mjs` starts the same game server and runs the benchmark in a separate process over loopback. Both processes share that instance's CPU allowance. Read the benchmark and server resource summary in Render Logs. Restore `npm start` after testing. No public load-test or metrics endpoint is exposed.

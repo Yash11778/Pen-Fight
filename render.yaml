@@ -2,6 +2,7 @@ services:
   - type: web
     name: pen-fight
     runtime: node
+    region: oregon
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start

@@ -17,7 +17,8 @@ const server=http.createServer(async(req,res)=>{
   } catch {res.writeHead(404).end();}
 });
 function ownerOf(req){return /(?:^|; )penPlayer=([a-f0-9]{48})(?:;|$)/.exec(req.headers.cookie||'')?.[1];}
-const rooms=new Map(),queue=new Map();
+const rooms=new Map(),queue=new Map(),moving=new Set();
+const retentionMs=5*60*1000;
 function newRoom(quick=false){
   let code;
   if(quick)code=randomBytes(16).toString('hex');
@@ -39,15 +40,15 @@ function begin(r){
 
 const ws=new WebSocketServer({server,path:'/play',maxPayload:2048});
 function snapshot(r){
-  return {quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,
+  return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,
     picks:r.seats.map(s=>s.pick),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
-    result:r.match?.result,board:r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
+    result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
 function publish(r){
   const data=JSON.stringify(snapshot(r));
   for(const s of r.seats) if(s.socket?.readyState===1 && (r.phase!=='moving' || s.socket.bufferedAmount<65536))s.socket.send(data);
 }
-function dispose(r){r.match?.events.free();r.match?.world.free();r.match=null;}
+function dispose(r){moving.delete(r);r.match?.events.free();r.match?.world.free();r.match=null;}
 ws.on('connection',(socket,req)=>{
   const owner=ownerOf(req);
   let room,seat;
@@ -113,19 +114,27 @@ ws.on('connection',(socket,req)=>{
     }else if(r.phase==='over' && m.type==='rematch'){
       for(const other of rooms.values())if(other!==r && other.phase!=='over' && other.seats.some(s=>r.seats.some(player=>player.owner===s.owner)))
         return fail('A player has already entered another match.');
-      dispose(r);r.phase='lobby';r.revision++;r.seats.forEach(s=>s.ready=false);
+      dispose(r);r.final=null;r.phase='lobby';r.revision++;r.seats.forEach(s=>s.ready=false);
     }else if(m.type==='shot' && r.phase==='aim' && r.seats[r.turn]===seat && r.seats.every(s=>s.socket)){
       const {contact,dir,fraction}=m,t=r.match.pens[r.turn].body.translation();
       if(![contact?.x,contact?.z,dir?.x,dir?.z,fraction].every(Number.isFinite) ||
         Math.hypot(contact.x-t.x,contact.z-t.z)>r.match.pens[r.turn].spec.length/2+.012 ||
         Math.abs(Math.hypot(dir.x,dir.z)-1)>.001 || fraction<=0 || fraction>1)return;
-      fire(r.match,r.turn,contact,dir,fraction);r.phase='moving';r.revision++;
+      fire(r.match,r.turn,contact,dir,fraction);r.phase='moving';moving.add(r);r.revision++;
     }else return;
     publish(r);
   });
   socket.on('close',()=>{if(queue.get(owner)?.socket===socket)queue.delete(owner);if(room?.quick && room.round===0 && seat?.socket===socket){abandon();return;}if(seat?.socket===socket){seat.socket=null;if(room.phase==='lobby')seat.ready=false;room.lastLeft=Date.now();publish(room);}});
 });
 setInterval(()=>{
+  const now=Date.now();
+  for(const r of rooms.values()){
+    const disconnected=r.seats.some(s=>!s.socket);
+    if((disconnected && now-r.lastLeft>retentionMs) || (r.phase==='over' && now-r.endedAt>retentionMs)){
+      rooms.delete(r.code);dispose(r);
+      for(const s of r.seats)if(s.socket?.readyState===1)s.socket.send(JSON.stringify({error:'Room expired.'}));
+    }
+  }
   for(const socket of ws.clients){
     if(!socket.alive){socket.terminate();continue;}
     socket.alive=false;socket.ping();
@@ -134,12 +143,14 @@ setInterval(()=>{
 let tick=0;
 setInterval(()=>{
   tick++;
-  for(const r of rooms.values()){
-    if(!r.seats.some(s=>s.socket)&&Date.now()-r.lastLeft>300000){dispose(r);rooms.delete(r.code);continue;}
-    if(r.phase!=='moving')continue;
+  for(const r of moving){
     const {settled}=stepMatch(r.match);r.match.collisions.length=0;
-    if(r.match.result){r.phase='over';r.revision++;}
-    else if(settled){r.turn=1-r.turn;r.phase='aim';r.revision++;
+    if(r.match.result){
+      r.phase='over';r.revision++;r.endedAt=Date.now();
+      const {board,result}=snapshot(r);
+      r.final={board,result};dispose(r);
+    }
+    else if(settled){moving.delete(r);r.turn=1-r.turn;r.phase='aim';r.revision++;
       for(const {body} of r.match.pens){body.setLinvel({x:0,y:0,z:0},true);body.setAngvel({x:0,y:0,z:0},true);}
     }
     if(tick%3===0 || r.phase!=='moving')publish(r);
