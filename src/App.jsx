@@ -1,8 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Online from './Online.jsx';
+import Confetti from './Confetti.jsx';
 
 import { PENS, PLAYER_COLORS, PLAYER_NAMES } from './physics3d.js';
 import { renderPenPreview } from './pens3d.js';
+
+const MAX_MASS = Math.max(...Object.values(PENS).map((p) => p.mass));
+const MIN_MASS = Math.min(...Object.values(PENS).map((p) => p.mass));
+// 0..1 bars derived from the real physics numbers
+const stats = (p) => ({
+  Weight: p.mass / MAX_MASS,
+  Speed: Math.sqrt(MIN_MASS / p.mass),
+  Punch: Math.sqrt(p.mass / MAX_MASS),
+});
+
+function Bars({ pen, color }) {
+  return (
+    <span className="bars">
+      {Object.entries(stats(pen)).map(([k, v]) => (
+        <span key={k} className="bar"><small>{k}</small><i><b style={{ width: `${Math.round(v * 100)}%`, background: color }} /></i></span>
+      ))}
+    </span>
+  );
+}
 
 function Picker({ player, value, onChange, name, onName }) {
   return (
@@ -18,8 +38,9 @@ function Picker({ player, value, onChange, name, onName }) {
           style={value === p.id ? { borderColor: PLAYER_COLORS[player] } : null}
           onClick={() => onChange(p.id)}>
           <img className="preview" alt="" src={renderPenPreview(p.id, PLAYER_COLORS[player])} />
-          <span className="pen-name">{p.name}</span>
-          <span className="pen-meta">{p.weight} · {p.blurb}</span>
+          <span className="pen-name">{p.name}{value === p.id && <span className="check" style={{ background: PLAYER_COLORS[player] }}>✓</span>}</span>
+          <span className="pen-meta">{p.blurb}</span>
+          <Bars pen={p} color={PLAYER_COLORS[player]} />
         </button>
       ))}
     </div>
@@ -35,6 +56,8 @@ export default function App() {
   const [state, setState] = useState({ phase: 'idle', turn: 0, result: null });
   const [picks, setPicks] = useState(['ballpoint', 'gel']);
   const [muted, setMuted] = useState(localStorage.penMuted==='on');
+  const [haptics, setHaptics] = useState(localStorage.penHaptics!=='off');
+  const [shots, setShots] = useState(0);
   const [names, setNames] = useState(() => JSON.parse(localStorage.getItem('penFightNames') || '["",""]'));
   const setName = (i, v) => {
     const n = i === 0 ? [v, names[1]] : [names[0], v];
@@ -53,7 +76,19 @@ export default function App() {
     });
     return ()=>{disposed=true;gameRef.current?.destroy();};
   }, []);
-  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;}},[loaded,muted,motion]);
+  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;gameRef.current.haptics=haptics;}},[loaded,muted,motion,haptics]);
+  // every button gets a soft tick + tiny buzz
+  useEffect(()=>{
+    const onDown=(e)=>{
+      if(!e.target.closest('button'))return;
+      const g=gameRef.current; g?.unlockAudio?.(); g?.sound?.('tap',0.35);
+      if(haptics&&navigator.vibrate)navigator.vibrate(6);
+    };
+    addEventListener('pointerdown',onDown);
+    return ()=>removeEventListener('pointerdown',onDown);
+  },[haptics]);
+  // hide the how-to hint once the first flick of a match has been made
+  useEffect(()=>{if(state.phase==='moving')setShots((n)=>n+1);if(state.phase==='intro')setShots(0);},[state.phase]);
   const start = () => gameRef.current.start(picks);
   const toggleMute = () => {localStorage.penMuted=muted?'off':'on';setMuted(!muted);};
   const home=()=>{setOnline(null);setMenu('home');};
@@ -77,7 +112,7 @@ export default function App() {
         {menu==='home'?<><p>Knock the other pen off the bench.</p>
         <button className="hero-action" onClick={()=>setMenu('play')}>Play</button><button onClick={()=>setOnline('friends')}>Friends</button><button onClick={()=>setMenu('settings')}>Settings</button></>:
         menu==='play'?<><button className="hero-action" onClick={()=>setOnline('quick')}>Quick Match</button><button onClick={()=>setMenu('local')}>Local Two-Player</button></>:
-        <><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
+        <><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
         {menu!=='home' && <button className="back" onClick={home}>Home</button>}
       </main>}
       {!online && playing && (
@@ -86,12 +121,17 @@ export default function App() {
             <span className="dot" style={{ background: PLAYER_COLORS[turn] }} />
             {nameOf(turn)}'s turn
           </span>
-          {phase === 'aim' && <span className="hint">Touch your pen, pull back, release to flick.</span>}
+          {phase === 'aim' && shots < 2 && <span className="hint">Touch your pen, pull back, release to flick.</span>}
         </div>
       )}
 
       {phase === 'handoff' && (
-        <div className="banner" key={turn} style={{ color: PLAYER_COLORS[turn] }}>{nameOf(turn)}'s turn</div>
+        <div className="banner" key={turn}>
+          <span className="banner-chip" style={{ background: PLAYER_COLORS[turn] }}>
+            <img alt="" src={renderPenPreview(picks[turn], PLAYER_COLORS[turn])} />
+          </span>
+          <span><small>Up next</small>{nameOf(turn)}</span>
+        </div>
       )}
 
       {!online && phase === 'idle' && menu==='local' && (
@@ -111,10 +151,14 @@ export default function App() {
 
       {!online && phase === 'over' && result && (
         <div className="overlay over">
-          <div className="card">
-            {result.draw ? <h2>Both pens fell — draw!</h2> : (
+          {!result.draw && <Confetti color={PLAYER_COLORS[result.winner]} />}
+          <div className="card win-card">
+            <div className="trophy">{result.draw ? '🤝' : '🏆'}</div>
+            {result.draw ? <h2>Both pens fell — draw!</h2> : (<>
               <h2 style={{ color: PLAYER_COLORS[result.winner] }}>{nameOf(result.winner)} wins!</h2>
-            )}
+              <img className="win-pen" alt="" src={renderPenPreview(picks[result.winner], PLAYER_COLORS[result.winner])} />
+              <p className="sub">{nameOf(1 - result.winner)}'s pen fell off the bench.</p>
+            </>)}
             <button className="primary" onClick={start}>Play again</button>
             <button className="link" onClick={() => gameRef.current.toMenu()}>Change pens</button><button className="link" onClick={()=>{gameRef.current.toMenu();home();}}>Home</button>
           </div>

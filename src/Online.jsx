@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {PENS} from './physics3d.js';
+import {PENS,PLAYER_COLORS} from './physics3d.js';
+import Confetti from './Confetti.jsx';
 export default function Online({game,leave,mode}){
   const invite=new URL(location.href).searchParams.get('room');
   const [request,connect]=useState(()=>invite?{type:'join',code:invite}:sessionStorage.quickRoom?{type:'join',code:sessionStorage.quickRoom}:mode==='quick'?{type:'queue'}:null);
@@ -45,7 +46,7 @@ export default function Online({game,leave,mode}){
   },[request]);
   const exit=()=>{send({type:room?'leave':'cancel'});sessionStorage.removeItem('quickRoom');history.replaceState(null,'',location.pathname);game.current.toMenu();leave();};
   if(room?.board && room.phase!=='over')return <div className="hud"><strong className="turn">{room.turn===seat?'Your turn':"Opponent’s turn"}</strong><span className="hint">{status || (room.turn===seat&&room.phase==='aim'?'Touch your pen, pull back, release to flick.':'')}</span></div>;
-  return <div className="overlay"><div className="card online">
+  return <div className="overlay">{room?.phase==='over' && room.result?.winner===seat && <Confetti color={PLAYER_COLORS[seat]} />}<div className="card online win-card">
     <h1>{room?.phase==='over'?(room.result.draw?'Draw!':room.result.winner===seat?'You win!':'Opponent wins!'):room?(room.quick?'Quick Match':'Room code '+room.code):mode==='quick'?'Quick Match':'Friends'}</h1>
     <p role="status">{status}</p>
     {!room?(mode==='quick'?null:joining?<form onSubmit={e=>{e.preventDefault();connect({type:'join',code});}}>

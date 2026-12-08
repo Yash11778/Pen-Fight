@@ -465,6 +465,12 @@ export class Game3D {
       }
     }
     this.camera.position.copy(rig.pos);
+    if (this.shake > 0.0002) {
+      const k = this.shake;
+      this.camera.position.x += (Math.random() - 0.5) * k;
+      this.camera.position.y += (Math.random() - 0.5) * k;
+      this.shake *= Math.exp(-dt * 14);
+    } else this.shake = 0;
     this.camera.lookAt(rig.target);
   }
 
@@ -528,7 +534,7 @@ export class Game3D {
 
     const lbl = (this.forceLabel = document.createElement('div'));
     lbl.className = 'force-label';
-    lbl.innerHTML = '<span></span><i><b></b></i>';
+    lbl.innerHTML = '<span></span><em></em><i><b></b></i>';
     lbl.style.display = 'none';
     document.body.appendChild(lbl);
   }
@@ -595,6 +601,7 @@ export class Game3D {
     const a = this.aim;
     if (!a) {
       this.arrow.visible = false; this.contactDot.visible = false; this.forceLabel.style.display = 'none';
+      this.lastBucket = undefined;
       return;
     }
     const shot = shotFromPull({ x: a.start.x - a.now.x, z: a.start.z - a.now.z });
@@ -620,6 +627,12 @@ export class Game3D {
     L.style.left = clamp(a.cx, 62, innerWidth-62) + 'px';
     L.style.top = Math.max(40, a.cy - 48) + 'px';
     L.firstChild.textContent = shot.cancelled ? 'Release to cancel' : `Force ${Math.round(f * 100)}%`;
+    L.children[1].textContent = shot.cancelled ? '' : f < 0.3 ? 'Nudge' : f < 0.65 ? 'Controlled' : f < 0.9 ? 'Strong' : 'Risky!';
+    L.classList.toggle('max', !shot.cancelled && f >= 0.9);
+    if (this.lastBucket !== Math.floor(f * 10)) { // light tick as force steps up
+      if (this.lastBucket !== undefined && navigator.vibrate && this.haptics !== false && !shot.cancelled) navigator.vibrate(4);
+      this.lastBucket = Math.floor(f * 10);
+    }
     const bar = L.querySelector('b');
     bar.style.width = (shot.cancelled ? 0 : f * 100) + '%';
     bar.style.background = color.getStyle();
@@ -731,7 +744,16 @@ export class Game3D {
     } catch { this.audio = null; }
   }
 
+  /** Vibration + a small camera kick so hits are felt, not just heard. */
+  feel(kind, vol) {
+    const ms = { flick: 12, click: 8 + 30 * vol, drop: 45, tap: 0 }[kind] || 0;
+    if (ms && this.haptics !== false && navigator.vibrate) navigator.vibrate(Math.round(ms));
+    if (kind === 'click') this.shake = Math.max(this.shake || 0, 0.004 * vol);
+    if (kind === 'drop') this.shake = Math.max(this.shake || 0, 0.006);
+  }
+
   sound(kind, vol) {
+    this.feel(kind, vol);
     const a = this.audio;
     if (!a || this.muted) return;
     const now = a.currentTime;
