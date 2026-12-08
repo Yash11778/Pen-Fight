@@ -3,7 +3,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
 export const SETTINGS = {
-  bench: { w: 1.2, d: 0.5, thick: 0.035, edgeRadius: 0.005, floorY: -0.76 },
+  bench: { w: 0.55, d: 1.2, thick: 0.035, edgeRadius: 0.005, floorY: -0.76 },
   step: 1 / 60, // one game frame
   substeps: 4, // physics steps per frame (1/240 s each) — keeps thin pens from tunnelling
   gravity: -9.81,
@@ -79,8 +79,8 @@ export function createMatch(picks) {
   const dropHandles = new Set([floor.handle, ...seats.map((c) => c.handle)]);
 
   const starts = [
-    { x: -0.05, z: 0.11, a: 0.08 },
-    { x: 0.05, z: -0.11, a: Math.PI - 0.1 },
+    { x: -0.03, z: 0.4, a: 0.08 },
+    { x: 0.03, z: -0.4, a: Math.PI - 0.1 },
   ];
   const pens = picks.map((type, i) => {
     const spec = PENS[type];

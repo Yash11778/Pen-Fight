@@ -11,7 +11,7 @@ import { makeBenchTexture, makeFloorTile } from './textures.js';
 /* Camera / turn-flow tuning */
 export const CAMERA = {
   fov: 46,
-  seat: { radius: 0.74, height: 0.52, lookZ: -0.05, fitHalfWidth: 0.56, portraitElevation: 1.2 },
+  seat: { radius: 0.92, height: 0.5, lookZ: -0.12, fitHalfWidth: 0.34, portraitElevation: 1.2 },
   portraitFov: 64, // seat pose for Player 1 (+z); Player 2 is mirrored
   introHold: 0.9, introGlide: 1.4, // seconds
   orbitTime: 1.0, orbitBulge: 0.38, orbitLift: 0.1,
