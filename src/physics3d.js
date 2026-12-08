@@ -9,7 +9,7 @@ export const SETTINGS = {
   gravity: -9.81,
 
   force: {
-    maxPull: 0.18, // metres of drag on the tabletop for 100% force
+    maxPull: 0.115, // metres of drag on the tabletop for 100% force
     cancelPull: 0.012, // release closer than this to the start = cancel
     curve: 1.0, // speed ∝ force^curve: low end gentle, top end strong
     maxSpeed: 1.55, // launch speed (m/s) at 100% for a pen of refMass
