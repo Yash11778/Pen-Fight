@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Online from './Online.jsx';
 import Confetti from './Confetti.jsx';
+import ProfilePanel, { Avatar } from './Profile.jsx';
+import { useProfile, recordLocal } from './profile.js';
 
 import { PENS, PLAYER_COLORS, PLAYER_NAMES } from './physics3d.js';
 import { renderPenPreview } from './pens3d.js';
@@ -24,12 +26,12 @@ function Bars({ pen, color }) {
   );
 }
 
-function Picker({ player, value, onChange, name, onName }) {
+function Picker({ player, value, onChange, name, onName, fallback }) {
   return (
     <div className="picker">
       <div className="picker-title" style={{ color: PLAYER_COLORS[player] }}>
         <span className="dot" style={{ background: PLAYER_COLORS[player] }} />
-        <input className="name-input" value={name} maxLength={16} placeholder={PLAYER_NAMES[player]}
+        <input className="name-input" value={name} maxLength={16} placeholder={fallback || PLAYER_NAMES[player]}
           aria-label={`${PLAYER_NAMES[player]} name`} onChange={(e) => onName(e.target.value)}
           style={{ color: PLAYER_COLORS[player] }} />
       </div>
@@ -64,7 +66,10 @@ export default function App() {
     setNames(n);
     localStorage.setItem('penFightNames', JSON.stringify(n));
   };
-  const nameOf = (i) => names[i].trim() || PLAYER_NAMES[i];
+  const profile = useProfile();
+  const nameOf = (i) => names[i].trim() || (i === 0 && profile?.username) || PLAYER_NAMES[i];
+  // a signed-in player starts with their favourite pen
+  useEffect(() => { if (profile?.pen) setPicks((pk) => [profile.pen, pk[1]]); }, [profile?.username]);
 
   useEffect(() => {
     let disposed=false;
@@ -89,6 +94,8 @@ export default function App() {
   },[haptics]);
   // hide the how-to hint once the first flick of a match has been made
   useEffect(()=>{if(state.phase==='moving')setShots((n)=>n+1);if(state.phase==='intro')setShots(0);},[state.phase]);
+  // local games count on Player 1's profile (kept apart from online stats)
+  useEffect(()=>{if(!online&&state.phase==='over'&&state.result&&!state.result.draw)recordLocal(state.result.winner===0);},[state.phase]);
   const start = () => { gameRef.current.setPlayers([nameOf(0), nameOf(1)]); gameRef.current.start(picks); };
   const toggleMute = () => {localStorage.penMuted=muted?'off':'on';setMuted(!muted);};
   const home=()=>{setOnline(null);setMenu('home');};
@@ -107,9 +114,14 @@ export default function App() {
 
       {online && loaded && <Online game={gameRef} mode={online} leave={home} />}
       {online && !loaded && <button className="home-menu" onClick={home}>Loading bench… · Home</button>}
-      {!online && phase==='idle' && menu!=='local' && <main className="home-menu">
+      {!online && phase==='idle' && menu==='profile' && <ProfilePanel onBack={home} />}
+      {!online && phase==='idle' && menu!=='local' && menu!=='profile' && <main className="home-menu">
         <h1>{menu==='home'?'Pen Fight':menu==='play'?'Play':'Settings'}</h1>
         {menu==='home'?<><p>Knock the other pen off the bench.</p>
+        <button className="profile-chip" onClick={()=>setMenu('profile')}>
+          {profile?<><Avatar name={profile.username} color={profile.avatar} size={30}/><span><b>{profile.username}</b><small>{profile.stats.wins} wins · Profile & leaderboard</small></span></>
+          :<><Avatar name="?" color={7} size={30}/><span><b>Playing as guest</b><small>Create a profile to save your stats</small></span></>}
+        </button>
         <button className="hero-action" onClick={()=>setMenu('play')}>Play</button><button onClick={()=>setOnline('friends')}>Friends</button><button onClick={()=>setMenu('settings')}>Settings</button></>:
         menu==='play'?<><button className="hero-action" onClick={()=>setOnline('quick')}>Quick Match</button><button onClick={()=>setMenu('local')}>Local Two-Player</button></>:
         <><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
@@ -140,7 +152,7 @@ export default function App() {
             <h1>Pen Fight</h1>
             <p className="sub">Knock the other pen off the bench.</p>
             <div className="pickers">
-              <Picker player={0} name={names[0]} onName={(v) => setName(0, v)} value={picks[0]} onChange={(v) => setPicks([v, picks[1]])} />
+              <Picker player={0} fallback={profile?.username} name={names[0]} onName={(v) => setName(0, v)} value={picks[0]} onChange={(v) => setPicks([v, picks[1]])} />
               <Picker player={1} name={names[1]} onName={(v) => setName(1, v)} value={picks[1]} onChange={(v) => setPicks([picks[0], v])} />
             </div>
             <button className="primary" disabled={!loaded} onClick={start}>Start match</button>

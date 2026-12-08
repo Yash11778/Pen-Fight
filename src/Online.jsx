@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {PENS,PLAYER_COLORS} from './physics3d.js';
 import Confetti from './Confetti.jsx';
+import {token as profileToken,refresh as refreshProfile} from './profile.js';
 export default function Online({game,leave,mode}){
   const invite=new URL(location.href).searchParams.get('room');
   const [request,connect]=useState(()=>invite?{type:'join',code:invite}:sessionStorage.quickRoom?{type:'join',code:sessionStorage.quickRoom}:mode==='quick'?{type:'queue'}:null);
@@ -19,7 +20,7 @@ export default function Online({game,leave,mode}){
       notify('Connecting…');
       const url=new URL('/play',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
       const conn=socket.current=new WebSocket(url);
-      conn.onopen=()=>conn.send(JSON.stringify({...join,token:sessionStorage.getItem('seat-'+join.code),resume:join.code&&sessionStorage.getItem('resume-'+join.code)||undefined}));
+      conn.onopen=()=>{if(profileToken())conn.send(JSON.stringify({type:'hello',auth:profileToken()}));conn.send(JSON.stringify({...join,token:sessionStorage.getItem('seat-'+join.code),resume:join.code&&sessionStorage.getItem('resume-'+join.code)||undefined}));};
       conn.onmessage=e=>{
         if(stopped)return;
         const msg=JSON.parse(e.data);
@@ -35,7 +36,9 @@ export default function Online({game,leave,mode}){
         latest.current=msg;
         if(msg.resume&&join.code)sessionStorage.setItem('resume-'+join.code,msg.resume); // lets the match survive a server restart
         notify(msg.connected.includes(false)?'Opponent disconnected. Waiting for them to reconnect.':'');
-        if(msg.board){game.current.setPlayers(identity===0?['You','Opponent']:['Opponent','You']);}if(msg.board)game.current.receiveBoard(msg,identity,shot=>send({type:'shot',...shot}));
+        if(msg.board){const n=[0,1].map(i=>i===identity?'You':(msg.names?.[i]||'Opponent'));game.current.setPlayers(n);}
+        if(msg.phase==='over'&&latest.prevPhase!=='over')refreshProfile(); // pick up the new win/loss
+        latest.prevPhase=msg.phase;if(msg.board)game.current.receiveBoard(msg,identity,shot=>send({type:'shot',...shot}));
         else if(game.current.phase!=='idle')game.current.toMenu();
         const next=JSON.stringify([msg.revision,msg.ready,msg.connected,msg.code]);
         if(next!==key){setRoom(msg);key=next;}
@@ -46,9 +49,9 @@ export default function Online({game,leave,mode}){
     return ()=>{stopped=true;clearTimeout(timer);socket.current.close();};
   },[request]);
   const exit=()=>{send({type:room?'leave':'cancel'});sessionStorage.removeItem('quickRoom');history.replaceState(null,'',location.pathname);game.current.toMenu();leave();};
-  if(room?.board && room.phase!=='over')return <div className="hud"><strong className="turn">{room.turn===seat?'Your turn':"Opponent’s turn"}</strong><span className="hint">{status || (room.turn===seat&&room.phase==='aim'?'Touch your pen, pull back, release to flick.':'')}</span></div>;
+  if(room?.board && room.phase!=='over')return <div className="hud"><strong className="turn">{room.turn===seat?'Your turn':(room.names?.[1-seat]||'Opponent')+'’s turn'}</strong><span className="hint">{status || (room.turn===seat&&room.phase==='aim'?'Touch your pen, pull back, release to flick.':'')}</span></div>;
   return <div className="overlay">{room?.phase==='over' && room.result?.winner===seat && <Confetti color={PLAYER_COLORS[seat]} />}<div className="card online win-card">
-    <h1>{room?.phase==='over'?(room.result.draw?'Draw!':room.result.winner===seat?'You win!':'Opponent wins!'):room?(room.quick?'Quick Match':'Room code '+room.code):mode==='quick'?'Quick Match':'Friends'}</h1>
+    <h1>{room?.phase==='over'?(room.result.draw?'Draw!':room.result.winner===seat?'You win!':(room.names?.[1-seat]||'Opponent')+' wins!'):room?(room.quick?'Quick Match':'Room code '+room.code):mode==='quick'?'Quick Match':'Friends'}</h1>
     <p role="status">{status}</p>
     {!room?(mode==='quick'?null:joining?<form onSubmit={e=>{e.preventDefault();connect({type:'join',code});}}>
       <input autoFocus aria-label="Room code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="0000" required value={code} onChange={e=>setCode(e.target.value.trim())}/><button disabled={!!request}>Join match</button></form>:

@@ -160,3 +160,29 @@ button:disabled { opacity: .5; cursor: default; }
   .card.select .primary { position: sticky; bottom: 0; width: 100%; padding: 8px; }
   .card.select > .link { margin: 4px auto 8px; }
 }
+
+/* ---------- profiles ---------- */
+.avatar{display:inline-grid;place-items:center;border-radius:50%;color:#fff;font-weight:800;flex:none;box-shadow:inset 0 -3px 0 #0002,0 2px 6px #0003;}
+.home-menu .profile-chip{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#fff5df;}
+.profile-chip span{display:grid;line-height:1.15;} .profile-chip small{font-weight:500;opacity:.7;font-size:12px;}
+.profile-card{width:min(420px,92vw);display:grid;gap:12px;text-align:left;max-height:92dvh;overflow:auto;}
+.tabs{display:grid;grid-auto-flow:column;gap:4px;background:#0000000f;padding:4px;border-radius:10px;}
+.tabs button{border:0;border-radius:7px;padding:9px;background:transparent;font:650 14px system-ui;color:#4a3d2c;cursor:pointer;}
+.tabs button[aria-selected=true]{background:#fff;box-shadow:0 1px 4px #0002;color:#263426;}
+.profile-form{display:grid;gap:10px;}
+.profile-form label,.profile-card .row{display:grid;gap:4px;font:600 13px system-ui;color:#4a3d2c;}
+.profile-form input,.profile-card select{font:500 16px system-ui;padding:10px 12px;border:1px solid #baac91;border-radius:8px;background:#fffdf7;}
+.swatches{display:flex;gap:8px;flex-wrap:wrap;}
+.swatches button{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #0003;cursor:pointer;padding:0;transition:transform .15s;}
+.swatches button.on{transform:scale(1.15);box-shadow:0 0 0 2px #263426;}
+.profile-card .error,.profile-form .error{color:#b42318;margin:0;font-size:14px;}
+.fine{font-size:13px;opacity:.7;margin:0;text-align:center;}
+.who-row{display:flex;align-items:center;gap:12px;} .who-row h2{margin:0;font:bold 26px Georgia,serif;} .who-row small{opacity:.65;}
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.stat-grid span{display:grid;text-align:center;background:#fff;border-radius:10px;padding:10px 4px;font-size:12px;color:#6a5a44;box-shadow:0 1px 3px #0001;}
+.stat-grid b{font:800 22px system-ui;color:#263426;}
+.me{display:grid;gap:12px;}
+.board{list-style:none;margin:0;padding:0;display:grid;gap:6px;}
+.board li{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:8px 10px;box-shadow:0 1px 3px #0001;}
+.board li.me{outline:2px solid #284b3c;}
+.board .rank{width:26px;text-align:center;font-weight:800;} .board .who{flex:1;font-weight:650;} .board .wl{font-size:13px;opacity:.75;}

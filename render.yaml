@@ -11,3 +11,5 @@ services:
     envVars:
       - key: RESUME_SECRET # signs the room copy clients use to resume after a restart
         generateValue: true
+      - key: MONGODB_URI # player profiles; set this in the Render dashboard (never commit it)
+        sync: false

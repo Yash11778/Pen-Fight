@@ -3,10 +3,12 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes,randomInt,createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 import {initPhysics,createMatch,stepMatch,fire,PENS} from './src/physics3d.js';
+import {handleApi,profileFromToken,recordOnline} from './profiles.mjs';
 await initPhysics();
 const server=http.createServer(async(req,res)=>{
   const path=req.url.split('?')[0];
   if(path==='/health') return res.end('ok');
+  if(path.startsWith('/api/')) return handleApi(req,res,path);
   if(path==='/' && !ownerOf(req))res.setHeader('Set-Cookie','penPlayer='+randomBytes(24).toString('hex')+'; Path=/; HttpOnly; SameSite=Lax'+(req.headers['x-forwarded-proto']==='https'?'; Secure':''));
   const file=path==='/'?'index.html':/^\/assets\/[\w.-]+$/.test(path)?path.slice(1):null;
   try {
@@ -29,7 +31,7 @@ function seal(r){
   if(r.phase==='moving')return undefined;
   if(r.sealedRevision===r.revision)return r.sealed; // only re-sign when the room actually changed
   const body={code:r.code,quick:r.quick,phase:r.phase,turn:r.turn,round:r.round,revision:r.revision,at:Date.now(),
-    seats:r.seats.map(s=>({o:s.ownerHash??hash(s.owner),t:s.tokenHash??hash(s.token),pick:s.pick,ready:s.ready})),
+    seats:r.seats.map(s=>({o:s.ownerHash??hash(s.owner),t:s.tokenHash??hash(s.token),pick:s.pick,ready:s.ready,p:s.profile})),
     result:r.final?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
   const data=Buffer.from(JSON.stringify(body)).toString('base64url');
   r.sealedRevision=r.revision;
@@ -48,7 +50,7 @@ function unseal(blob,code,owner,token){
 }
 function restore(b){
   const r={code:b.code,quick:b.quick,phase:b.phase,turn:b.turn,round:b.round,revision:b.revision,lastLeft:Date.now(),
-    seats:b.seats.map(s=>({owner:null,token:null,ownerHash:s.o,tokenHash:s.t,pick:s.pick,ready:s.ready}))};
+    seats:b.seats.map(s=>({owner:null,token:null,ownerHash:s.o,tokenHash:s.t,pick:s.pick,ready:s.ready,profile:s.p||null}))};
   if(b.phase==='over'){r.final={board:b.board,result:b.result};r.endedAt=Date.now();}
   else if(b.board){
     r.match=createMatch(r.seats.map(s=>s.pick));
@@ -81,7 +83,7 @@ function begin(r){
 const ws=new WebSocketServer({server,path:'/play',maxPayload:4096});
 function snapshot(r){
   return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,shot:r.phase==='moving'?r.shot:undefined,
-    picks:r.seats.map(s=>s.pick),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
+    picks:r.seats.map(s=>s.pick),names:r.seats.map(s=>s.profile?.username||null),avatars:r.seats.map(s=>s.profile?.avatar??null),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
     resume:seal(r),result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
 function publish(r){
@@ -103,10 +105,11 @@ ws.on('connection',(socket,req)=>{
     }
     if(!s.token){s.owner=owner;s.token=s.pendingToken;delete s.ownerHash;delete s.tokenHash;}
     s.socket=socket;
+    if(socket.profile!==undefined)s.profile=socket.profile;
     socket.send(JSON.stringify({seat:r.seats.indexOf(s),token:s.token,code:r.code,quick:r.quick}));
   }
   function sit(r){
-    const s={owner,token:randomBytes(24).toString('hex'),pick:r.seats.length?'gel':'ballpoint',ready:false};
+    const s={owner,token:randomBytes(24).toString('hex'),pick:r.seats.length?'gel':'ballpoint',ready:false,profile:null};
     r.seats.push(s);attach(r,s);
   }
   function abandon(){
@@ -115,9 +118,18 @@ ws.on('connection',(socket,req)=>{
     for(const s of room.seats)if(s.socket && s.socket!==socket)s.socket.send(JSON.stringify({error:'Opponent left the room.'}));
   }
   socket.on('error',()=>socket.terminate());
-  socket.on('message',raw=>{
+  // messages are handled one at a time so a profile lookup finishes before the player sits down
+  let chain=Promise.resolve();
+  socket.on('message',raw=>{chain=chain.then(()=>onMessage(raw)).catch(e=>console.error('message error',e.message));});
+  async function onMessage(raw){
     let m;try{m=JSON.parse(raw);}catch{return;}
     if(!m || typeof m!=='object')return;
+    if(m.type==='hello'){ // optional sign-in: attaches the player's profile to this connection
+      let p=null;try{p=await profileFromToken(m.auth);}catch{}
+      socket.profile=p?{id:p._id,username:p.username,avatar:p.avatar}:null;
+      if(seat?.socket===socket){seat.profile=socket.profile;publish(room);}
+      return;
+    }
     if(!room){
       if(!owner)return fail('Enable cookies and refresh to play online.');
       if(m.type==='cancel'){if(queue.get(owner)?.socket===socket)queue.delete(owner);return;}
@@ -166,7 +178,7 @@ ws.on('connection',(socket,req)=>{
       fire(r.match,r.turn,contact,dir,fraction);r.phase='moving';moving.add(r);r.revision++;r.shot={contact:{x:contact.x,z:contact.z},dir:{x:dir.x,z:dir.z},fraction,revision:r.revision};
     }else return;
     publish(r);
-  });
+  }
   socket.on('close',()=>{if(queue.get(owner)?.socket===socket)queue.delete(owner);if(room?.quick && room.round===0 && seat?.socket===socket){abandon();return;}if(seat?.socket===socket){seat.socket=null;if(room.phase==='lobby')seat.ready=false;room.lastLeft=Date.now();publish(room);}});
 });
 setInterval(()=>{
@@ -195,6 +207,10 @@ setInterval(()=>{
       r.phase='over';r.revision++;r.endedAt=Date.now();
       const {board,result}=snapshot(r);
       r.final={board,result};dispose(r);
+      if(!result.draw && result.winner!==undefined){
+        const w=r.seats[result.winner]?.profile,l=r.seats[1-result.winner]?.profile;
+        if(w||l)recordOnline(w?.id,l?.id).catch(e=>console.error('stats error',e.message));
+      }
     }
     else if(settled){moving.delete(r);r.turn=1-r.turn;r.phase='aim';r.revision++;
       for(const {body} of r.match.pens){body.setLinvel({x:0,y:0,z:0},true);body.setAngvel({x:0,y:0,z:0},true);}

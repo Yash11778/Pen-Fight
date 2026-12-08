@@ -44,3 +44,13 @@ The driver obtains real browser cookies, creates 13 private rooms and 12 Quick M
 Run the driver in the server region for the latency acceptance check. A remote laptop measures its full internet round trip. `LOAD_SECONDS` and `LOAD_MATCHES` override the 600-second and 25-match defaults for shorter diagnostics. On a local Unix machine set `SERVER_PID` to the Node server's PID to sample its CPU percentage and resident memory every two seconds. For mobile viewport measurements run `node scripts/load-render.mjs https://YOUR-TEST-SERVICE.onrender.com` from a machine with Chrome installed while the capacity test is active.
 
 The tested Render topology is one Free Node Web Service in Singapore (`pen-fight-sg`), with in-memory matchmaking, rooms and authoritative Rapier physics. Use `npm start` for normal hosting. On a dedicated temporary test deployment, `node scripts/host-soak.mjs` starts the same game server and runs the benchmark in a separate process over loopback. Both processes share that instance's CPU allowance. Read the benchmark and server resource summary in Render Logs. Restore `npm start` after testing. No public load-test or metrics endpoint is exposed.
+
+## Player profiles
+
+Players can create a profile (username + 4-digit PIN) to keep online wins, losses, streaks and
+local-game counts, and appear on the leaderboard. PINs are stored as salted scrypt hashes and
+logins lock for 10 minutes after 5 wrong PINs.
+
+Profiles are stored in MongoDB when `MONGODB_URI` is set (Render → Environment). Without it the
+server keeps profiles in memory, which is only suitable for local development.
+`node scripts/profile-check.mjs [baseURL]` plays a signed-in online match and checks the stats.
