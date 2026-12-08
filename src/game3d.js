@@ -6,6 +6,7 @@ import {
   SETTINGS, PENS, PLAYER_COLORS, initPhysics, createMatch, fire, stepMatch, shotFromPull, penAxis,
 } from './physics3d.js';
 import { buildPen } from './pens3d.js';
+import { Audience } from './audience.js';
 import { makeBenchTexture, makeFloorTile } from './textures.js';
 
 /* Camera / turn-flow tuning */
@@ -231,6 +232,7 @@ export class Game3D {
       const d = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.5), desk);
       d.position.set(x, -0.02, z); d.castShadow = true; scene.add(d);
     }
+    this.audience = new Audience(scene, fy, matchMedia('(pointer: coarse)').matches);
   }
 
   /* ================= match flow ================= */
@@ -307,8 +309,8 @@ export class Game3D {
       pr.acc -= SETTINGS.step;
       if (!m.result) stepMatch(m);
       for (const c of m.collisions) {
-        if (c.kind === 'pen' && c.speed > 0.03) this.sound('click', Math.min(1, c.speed / 1.2));
-        else if (c.kind === 'floor' && c.speed > 0.3) this.sound('drop', Math.min(1, c.speed / 4));
+        if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); if (c.speed > 0.25) this.react(Math.min(0.7, c.speed / 1.5)); }
+        else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); }
       }
       m.collisions.length = 0;
     }
@@ -676,6 +678,9 @@ export class Game3D {
         v.glow.material.opacity = on ? 0.3 + 0.2 * Math.sin(this.time * 4) : Math.max(0, v.glow.material.opacity - dt * 2);
       }
     }
+    if (this.phase === 'over' && !this.celebrated) { this.celebrated = true; this.react(1.4); this.sound('popper', 1); }
+    else if (this.phase !== 'over' && this.phase !== 'falling') this.celebrated = false;
+    this.audience?.update(dt, this.time);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
     this.adaptQuality(dt);
@@ -698,8 +703,8 @@ export class Game3D {
     const hadResult = !!m.result;
     const { settled } = stepMatch(m);
     for (const c of m.collisions) {
-      if (c.kind === 'pen' && c.speed > 0.03) this.sound('click', Math.min(1, c.speed / 1.2));
-      else if (c.kind === 'floor' && c.speed > 0.3) this.sound('drop', Math.min(1, c.speed / 4));
+      if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); if (c.speed > 0.25) this.react(Math.min(0.7, c.speed / 1.5)); }
+      else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); }
       else if (c.kind === 'bench' && c.speed > 0.25) this.sound('tap', Math.min(0.5, c.speed / 3));
     }
     m.collisions.length = 0;
@@ -746,10 +751,19 @@ export class Game3D {
 
   /** Vibration + a small camera kick so hits are felt, not just heard. */
   feel(kind, vol) {
-    const ms = { flick: 12, click: 8 + 30 * vol, drop: 45, tap: 0 }[kind] || 0;
+    const ms = { flick: 12, click: 8 + 30 * vol, drop: 45, tap: 0, popper: 60 }[kind] || 0;
     if (ms && this.haptics !== false && navigator.vibrate) navigator.vibrate(Math.round(ms));
     if (kind === 'click') this.shake = Math.max(this.shake || 0, 0.004 * vol);
     if (kind === 'drop') this.shake = Math.max(this.shake || 0, 0.006);
+  }
+
+  /** Crowd reaction: classmates jump and wave, with a cheer for big moments. */
+  react(level) {
+    if (!this.audience) return;
+    const was = this.audience.excite;
+    this.audience.cheer(level);
+    if (level >= 0.9 && was < 0.6) this.sound('cheer', Math.min(1, level));
+    else if (level >= 0.3 && was < 0.2) this.sound('ooh', level);
   }
 
   sound(kind, vol) {
@@ -784,6 +798,23 @@ export class Game3D {
       burst(0.025, 'bandpass', 1800, 1.5, 0.8 * vol);
     } else if (kind === 'tap') {
       burst(0.03, 'bandpass', 900, 2, 0.4 * vol);
+    } else if (kind === 'cheer' || kind === 'ooh') { // a room of voices: many detuned formant bursts
+      const n = kind === 'cheer' ? 9 : 4, len = kind === 'cheer' ? 1.6 : 0.7;
+      for (let i = 0; i < n; i++) {
+        const st = now + Math.random() * 0.25, dur = len * (0.6 + Math.random() * 0.4);
+        const src = a.createBufferSource(); src.buffer = this.noise; src.loop = true;
+        const f = a.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
+        const f0 = 500 + Math.random() * 700;
+        f.frequency.setValueAtTime(f0, st); f.frequency.linearRampToValueAtTime(f0 * (kind === 'cheer' ? 1.4 : 0.8), st + dur);
+        const g = a.createGain(), peak = (kind === 'cheer' ? 0.22 : 0.12) * vol;
+        g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(peak, st + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+        src.connect(f).connect(g).connect(out); src.start(st); src.stop(st + dur + 0.05);
+      }
+    } else if (kind === 'popper') { // party popper bang + paper crackle
+      burst(0.08, 'lowpass', 900, 0.7, 1.0 * vol);
+      burst(0.05, 'highpass', 3000, 0.7, 0.6 * vol);
+      for (let i = 1; i < 6; i++) setTimeout(() => this.sound('tap', 0.25), 60 + i * 45);
     } else if (kind === 'drop') { // quiet floor drop
       burst(0.14, 'lowpass', 500, 0.7, 0.5 * vol);
       burst(0.04, 'bandpass', 2200, 2, 0.15 * vol);
