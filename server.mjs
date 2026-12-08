@@ -40,7 +40,7 @@ function begin(r){
 
 const ws=new WebSocketServer({server,path:'/play',maxPayload:2048});
 function snapshot(r){
-  return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,
+  return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,shot:r.phase==='moving'?r.shot:undefined,
     picks:r.seats.map(s=>s.pick),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
     result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
@@ -120,7 +120,7 @@ ws.on('connection',(socket,req)=>{
       if(![contact?.x,contact?.z,dir?.x,dir?.z,fraction].every(Number.isFinite) ||
         Math.hypot(contact.x-t.x,contact.z-t.z)>r.match.pens[r.turn].spec.length/2+.012 ||
         Math.abs(Math.hypot(dir.x,dir.z)-1)>.001 || fraction<=0 || fraction>1)return;
-      fire(r.match,r.turn,contact,dir,fraction);r.phase='moving';moving.add(r);r.revision++;
+      fire(r.match,r.turn,contact,dir,fraction);r.phase='moving';moving.add(r);r.revision++;r.shot={contact:{x:contact.x,z:contact.z},dir:{x:dir.x,z:dir.z},fraction,revision:r.revision};
     }else return;
     publish(r);
   });
@@ -153,7 +153,7 @@ setInterval(()=>{
     else if(settled){moving.delete(r);r.turn=1-r.turn;r.phase='aim';r.revision++;
       for(const {body} of r.match.pens){body.setLinvel({x:0,y:0,z:0},true);body.setAngvel({x:0,y:0,z:0},true);}
     }
-    if(tick%3===0 || r.phase!=='moving')publish(r);
+    if(tick%2===0 || r.phase!=='moving')publish(r);
   }
 },1000/60);
 server.listen(Number(process.env.PORT||3000),process.env.HOST||'0.0.0.0');

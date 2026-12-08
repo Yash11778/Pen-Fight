@@ -36,9 +36,15 @@ export class Game3D {
     this.pull = 0;
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.phone = matchMedia('(pointer: coarse)').matches;
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, this.phone ? 1.5 : 2);
+    r.setPixelRatio(this.maxDpr);
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = this.phone ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false; // re-render the shadow map only when a pen moves
+    r.shadowMap.needsUpdate = true;
+    this.frameTimes = [];
+    initPhysics(); // warm up Rapier for online shot prediction
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     r.domElement.className = 'stage';
@@ -258,13 +264,59 @@ export class Game3D {
       this.rig.pos.copy(this.poseToPos(pose)); this.rig.target.copy(pose.target);
     }
     this.sendShot = sendShot;
+    // a stale snapshot from before my own predicted shot: keep the prediction running
+    if (this.prediction && state.revision < this.predictedRevision) return;
+    this.revision = state.revision;
+    if (state.phase === 'aim') this.restBoard = state.board;
+    // opponent's shot: replay it locally from the resting board so it moves at once, at full frame rate
+    if (state.phase === 'moving' && state.shot && state.shot.revision !== this.predictedRevision && this.restBoard)
+      this.predict(state.picks, this.restBoard, state.turn, state.shot, state.shot.revision);
     this.board = state.board;
     this.canShoot = state.connected.length === 2 && state.connected.every(Boolean) && state.turn === seat;
     const changed = this.phase !== state.phase || this.turn !== state.turn;
     this.phase = state.phase; this.turn = state.turn; this.match.result = state.result;
     if (!this.canShoot || this.phase !== 'aim') this.cancelAim();
-    if (this.phase !== 'moving') this.blendBoard(1);
+    if (this.phase !== 'moving') { this.prediction = null; this.blendBoard(1); }
     if (changed) this.emit();
+  }
+
+  /** Local copy of the server physics, started from the resting board, so shots animate without waiting. */
+  predict(picks, board, turn, shot, revision) {
+    if (!this.predictWorld || this.predictWorld.picks !== picks.join()) {
+      if (this.predictWorld) { this.predictWorld.match.events.free(); this.predictWorld.match.world.free(); }
+      try { this.predictWorld = { picks: picks.join(), match: createMatch(picks) }; } catch { return; } // Rapier not ready yet
+    }
+    const m = this.predictWorld.match;
+    m.result = null; m.stillFrames = 0; m.movingFrames = 0; m.collisions.length = 0;
+    m.pens.forEach((p, i) => {
+      const { t, q, fallen } = board[i];
+      p.fallen = fallen;
+      p.body.setTranslation(t, true); p.body.setRotation(q, true);
+      p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    });
+    fire(m, turn, shot.contact, shot.dir, shot.fraction);
+    this.predictedRevision = revision;
+    this.prediction = { acc: 0 };
+    this.phase = 'moving';
+  }
+
+  stepPrediction(dt) {
+    const m = this.predictWorld.match, pr = this.prediction;
+    pr.acc += dt;
+    while (pr.acc >= SETTINGS.step) {
+      pr.acc -= SETTINGS.step;
+      if (!m.result) stepMatch(m);
+      for (const c of m.collisions) {
+        if (c.kind === 'pen' && c.speed > 0.03) this.sound('click', Math.min(1, c.speed / 1.2));
+        else if (c.kind === 'floor' && c.speed > 0.3) this.sound('drop', Math.min(1, c.speed / 4));
+      }
+      m.collisions.length = 0;
+    }
+    m.pens.forEach((p, i) => {
+      const view = this.penViews[i].pen.body;
+      view.translation().copy(p.body.translation());
+      view.rotation().copy(p.body.rotation());
+    });
   }
 
   blendBoard(alpha) {
@@ -317,6 +369,9 @@ export class Game3D {
     for (const v of this.penViews) {
       const b = v.pen.body;
       const t = b.translation(), q = b.rotation();
+      const g = v.group;
+      if (g.position.x !== t.x || g.position.y !== t.y || g.position.z !== t.z || g.quaternion.w !== q.w || g.quaternion.y !== q.y)
+        this.renderer.shadowMap.needsUpdate = true;
       v.group.position.set(t.x, t.y, t.z);
       v.group.quaternion.set(q.x, q.y, q.z, q.w);
       const ax = penAxis(b);
@@ -573,7 +628,14 @@ export class Game3D {
   /** Fire the current player's pen (also used by tests). contact = world {x,z}. */
   shoot(contact, dir, fraction) {
     if (this.phase !== 'aim') return;
-    if (this.board) { if (this.canShoot) this.sendShot({contact,dir,fraction}); return; }
+    if (this.board) {
+      if (!this.canShoot) return;
+      this.sendShot({ contact, dir, fraction });
+      this.sound('flick', 0.3 + fraction * 0.5);
+      // show my shot instantly instead of waiting a network round trip
+      if (this.restBoard) this.predict(this.penViews.map((v) => v.pen.type), this.restBoard, this.turn, { contact, dir, fraction }, this.revision + 1);
+      return;
+    }
     fire(this.match, this.turn, contact, dir, fraction);
     this.sound('flick', 0.3 + fraction * 0.5);
     this.phase = 'moving';
@@ -587,7 +649,8 @@ export class Game3D {
     this.last = t;
     this.time += dt;
     if (this.match && this.phase !== 'idle') {
-      if (this.board) this.blendBoard(1 - Math.exp(-dt * 30));
+      if (this.prediction) this.stepPrediction(dt);
+      else if (this.board) this.blendBoard(1 - Math.exp(-dt * 12));
       else this.acc += dt;
       while (this.acc >= SETTINGS.step) {
         this.acc -= SETTINGS.step;
@@ -602,6 +665,19 @@ export class Game3D {
     }
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
+    this.adaptQuality(dt);
+  }
+
+  /** Drop render resolution on slow devices so frames stay smooth. */
+  adaptQuality(dt) {
+    const f = this.frameTimes;
+    f.push(dt);
+    if (f.length < 90) return;
+    const avg = f.reduce((a, b) => a + b, 0) / f.length;
+    f.length = 0;
+    const dpr = this.renderer.getPixelRatio();
+    if (avg > 1 / 45 && dpr > 1) this.renderer.setPixelRatio(Math.max(1, dpr - 0.25));
+    else if (avg < 1 / 58 && dpr < this.maxDpr) this.renderer.setPixelRatio(Math.min(this.maxDpr, dpr + 0.25));
   }
 
   tick() {

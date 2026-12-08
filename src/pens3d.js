@@ -4,12 +4,16 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { PENS, clipOffset } from './physics3d.js';
 
+const LOW_POWER = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const mats = {};
 function mat(key, make) {
   return mats[key] || (mats[key] = make());
 }
 const M = {
-  clearBlue: () => mat('clearBlue', () => new THREE.MeshPhysicalMaterial({
+  // glass-like transmission renders the scene twice; phones get a cheap see-through plastic instead
+  clearBlue: () => mat('clearBlue', () => LOW_POWER ? new THREE.MeshPhysicalMaterial({
+    color: 0x9fd0ff, transparent: true, opacity: 0.42, roughness: 0.08, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide,
+  }) : new THREE.MeshPhysicalMaterial({
     color: 0x9fd0ff, transmission: 0.92, thickness: 0.004, roughness: 0.06, ior: 1.49,
     clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 1, side: THREE.DoubleSide,
   })),
