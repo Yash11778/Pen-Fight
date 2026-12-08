@@ -13,7 +13,7 @@ import { makeBenchTexture, makeFloorTile } from './textures.js';
 /* Camera / turn-flow tuning */
 export const CAMERA = {
   fov: 46,
-  seat: { radius: 0.92, height: 0.5, lookZ: -0.12, fitHalfWidth: 0.34, portraitElevation: 1.2 },
+  seat: { radius: 0.92, height: 0.5, lookZ: -0.12, fitHalfWidth: 0.34, portraitElevation: 1.2, back: 0.5 },
   portraitFov: 64, // seat pose for Player 1 (+z); Player 2 is mirrored
   introHold: 0.9, introGlide: 1.4, // seconds
   orbitTime: 1.0, orbitBulge: 0.38, orbitLift: 0.1,
@@ -409,12 +409,14 @@ export class Game3D {
     return {
       theta: player === 0 ? 0 : Math.PI,
       R, H,
+      // camera slides back behind the player so their pen sits above the bottom edge, with room to pull
+      back: s * C.back * (this.camera.aspect < 1 ? 1 : 0.5),
       target: new THREE.Vector3(0, -0.02, s * C.lookZ * (1 - 0.5 * pull)),
     };
   }
 
   poseToPos(p) {
-    return new THREE.Vector3(p.R * Math.sin(p.theta), p.H, p.R * Math.cos(p.theta));
+    return new THREE.Vector3(p.R * Math.sin(p.theta), p.H, p.R * Math.cos(p.theta) + (p.back || 0));
   }
 
   updateCamera(dt) {

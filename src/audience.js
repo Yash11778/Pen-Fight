@@ -99,7 +99,7 @@ export class Audience {
     const tmp = this._tmp || (this._tmp = new THREE.Vector3());
     for (const k of this.kids) {
       // never let a classmate stand in front of the lens
-      if (cam) k.kid.visible = Math.hypot(cam.x - k.kid.position.x, cam.z - k.kid.position.z) > 0.5 || cam.y > k.base + 1.5;
+      if (cam) k.kid.visible = Math.hypot(cam.x - k.kid.position.x, cam.z - k.kid.position.z) > 1.0;
       const e = Math.min(1, this.excite * k.fan);
       const losing = this.mood === 'end' && k.side !== this.winnerSide;
       this.updateFlash(k, dt);
