@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
-  SETTINGS, PENS, PLAYER_COLORS, initPhysics, createMatch, fire, stepMatch, shotFromPull, penAxis,
+  SETTINGS, PENS, PLAYER_COLORS, initPhysics, createMatch, fire, stepMatch, shotFromPull, penAxis, launchSpeed,
 } from './physics3d.js';
 import { buildPen } from './pens3d.js';
 import { Audience } from './audience.js';
+import { Classroom, Sparks, Trail, AimPath, Spotlight } from './fx.js';
 import { makeBenchTexture, makeFloorTile } from './textures.js';
 
 /* Camera / turn-flow tuning */
@@ -100,9 +101,10 @@ export class Game3D {
     const sun = (this.sun = new THREE.DirectionalLight(0xffd29a, 3.2));
     sun.position.set(-1.5, 1.25, 0.55);
     sun.castShadow = true;
-    const shadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+    const shadowSize = this.phone ? 1024 : 4096;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
-    Object.assign(sun.shadow.camera, { left: -0.8, right: 0.8, top: 0.8, bottom: -0.8, near: 0.5, far: 4.5 });
+    const sh = this.phone ? 0.85 : 1.7; // desktop also shadows the crowd and props
+    Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh, near: 0.3, far: 5 });
     sun.shadow.bias = -0.0002;
     sun.shadow.normalBias = 0.0015;
     sun.shadow.radius = 3;
@@ -216,8 +218,7 @@ export class Game3D {
       dado.position.set(w.p[0] * 0.999, fy + 0.55, w.p[2] * 0.999); dado.rotation.y = w.r;
       scene.add(wall, dado);
     }
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.1), new THREE.MeshStandardMaterial({ color: 0x23382c, roughness: 0.9 }));
-    board.position.set(0, fy + 1.55, -3.98); scene.add(board);
+    // blackboard is drawn by Classroom (names + tally)
     const glow = new THREE.MeshBasicMaterial({ color: 0xfff1cf, fog: false });
     for (let i = 0; i < 3; i++) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.3), glow);
@@ -232,13 +233,16 @@ export class Game3D {
       const d = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.5), desk);
       d.position.set(x, -0.02, z); d.castShadow = true; scene.add(d);
     }
-    this.audience = new Audience(scene, fy, matchMedia('(pointer: coarse)').matches);
+    this.audience = new Audience(scene, fy, this.phone);
+    this.room = new Classroom(scene, fy, this.phone);
+    this.sparks = new Sparks(scene, this.phone);
+    this.wins = [0, 0]; this.names = ['Player 1', 'Player 2'];
   }
 
   /* ================= match flow ================= */
   async start(picks) {
     await initPhysics();
-    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); }
+    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); v.trail?.dispose(this.scene); }
     this.match = createMatch(picks);
     this.penViews = this.match.pens.map((p) => this.makePenView(p));
     this.turn = 0;
@@ -309,8 +313,8 @@ export class Game3D {
       pr.acc -= SETTINGS.step;
       if (!m.result) stepMatch(m);
       for (const c of m.collisions) {
-        if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); if (c.speed > 0.25) this.react(Math.min(0.7, c.speed / 1.5)); }
-        else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); }
+        if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); this.impact(c); }
+        else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); this.sparks.emit(c.x, c.y, c.z, 14, 0.4, 0xb89a74, 0.9, 0.4); }
       }
       m.collisions.length = 0;
     }
@@ -338,7 +342,7 @@ export class Game3D {
   toMenu() {
     this.board = null; this.seat = undefined; this.round = undefined; this.camAnim = null;
     this.cancelAim();
-    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); }
+    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); v.trail?.dispose(this.scene); }
     this.penViews = [];
     this.match = null;
     this.phase = 'idle';
@@ -364,7 +368,8 @@ export class Game3D {
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(pen.spec.length * 1.45, 0.05), glowMat);
     glow.rotation.order = 'YXZ';
     this.scene.add(glow);
-    return { pen, group, visual, hit, blob, glow };
+    const trail = new Trail(this.scene, color);
+    return { pen, group, visual, hit, blob, glow, trail };
   }
 
   syncPens() {
@@ -533,6 +538,8 @@ export class Game3D {
     dot.visible = false;
     dot.renderOrder = 6;
     this.scene.add(dot);
+    this.aimPath = new AimPath(this.scene);
+    this.spot = new Spotlight(this.scene);
 
     const lbl = (this.forceLabel = document.createElement('div'));
     lbl.className = 'force-label';
@@ -603,6 +610,7 @@ export class Game3D {
     const a = this.aim;
     if (!a) {
       this.arrow.visible = false; this.contactDot.visible = false; this.forceLabel.style.display = 'none';
+      this.aimPath.hide(); this.aimFraction = 0;
       this.lastBucket = undefined;
       return;
     }
@@ -623,7 +631,12 @@ export class Game3D {
       this.arrow.rotation.set(0, Math.atan2(-shot.dir.z, shot.dir.x), -0, 'YXZ');
       this.arrow.rotation.x = -Math.PI / 2;
       this.arrow.visible = true;
-    } else this.arrow.visible = false;
+      const tv = this.penViews[this.turn];
+      const dist = Math.min(1.2, 0.26 * launchSpeed(tv.pen.spec, f) ** 2); // ~slide distance for a centred flick
+      const c = tv.group.position;
+      this.aimPath.show({ x: c.x + shot.dir.x * 0.03, z: c.z + shot.dir.z * 0.03 }, shot.dir, dist, color, this.time);
+    } else { this.arrow.visible = false; this.aimPath.hide(); }
+    this.aimFraction = shot.cancelled ? 0 : f;
     const L = this.forceLabel;
     L.style.display = 'block';
     L.style.left = clamp(a.cx, 62, innerWidth-62) + 'px';
@@ -663,24 +676,38 @@ export class Game3D {
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.last = t;
     this.time += dt;
+    // slow motion: brief on big hits, longer while the losing pen falls
+    this.slowT = Math.max(0, (this.slowT || 0) - dt);
+    const wantScale = this.phase === 'falling' ? 0.35 : this.slowT > 0 ? 0.3 : 1;
+    this.timeScale += (wantScale - (this.timeScale ?? 1)) * Math.min(1, dt * 10) || 0;
+    if (!(this.timeScale > 0)) this.timeScale = 1;
+    const sdt = dt * this.timeScale;
     if (this.match && this.phase !== 'idle') {
-      if (this.prediction) this.stepPrediction(dt);
+      if (this.prediction) this.stepPrediction(sdt);
       else if (this.board) this.blendBoard(1 - Math.exp(-dt * 12));
-      else this.acc += dt;
+      else this.acc += sdt;
       while (this.acc >= SETTINGS.step) {
         this.acc -= SETTINGS.step;
         this.tick();
       }
       this.syncPens();
+      this.penFx(dt);
       const turnView = this.penViews[this.turn];
       for (const v of this.penViews) {
         const on = v === turnView && this.phase === 'aim';
         v.glow.material.opacity = on ? 0.3 + 0.2 * Math.sin(this.time * 4) : Math.max(0, v.glow.material.opacity - dt * 2);
       }
     }
-    if (this.phase === 'over' && !this.celebrated) { this.celebrated = true; this.react(1.4); this.sound('popper', 1); }
-    else if (this.phase !== 'over' && this.phase !== 'falling') this.celebrated = false;
-    this.audience?.update(dt, this.time);
+    if (this.phase === 'over' && !this.celebrated) {
+      this.celebrated = true; this.sound('popper', 1); this.sound('cheer', 1);
+      const w = this.match?.result?.winner;
+      if (w === 0 || w === 1) { this.audience.celebrate(w === 0 ? 1 : -1); this.wins[w]++; this.room.setChalk(this.names, this.wins); }
+      else this.react(1.4);
+    } else if (this.phase !== 'over' && this.phase !== 'falling' && this.celebrated) { this.celebrated = false; this.audience.reset(); }
+    if (this.audience.update(dt, this.time, this.camera.position)) this.sound('clap', 0.6);
+    this.room.update(dt, this.time);
+    this.sparks.update(sdt);
+    if (!this.phone && (this.audience.excite > 0.02 || this.audience.mood !== 'watch')) this.renderer.shadowMap.needsUpdate = true;
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
     this.adaptQuality(dt);
@@ -703,8 +730,8 @@ export class Game3D {
     const hadResult = !!m.result;
     const { settled } = stepMatch(m);
     for (const c of m.collisions) {
-      if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); if (c.speed > 0.25) this.react(Math.min(0.7, c.speed / 1.5)); }
-      else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); }
+      if (c.kind === 'pen' && c.speed > 0.03) { this.sound('click', Math.min(1, c.speed / 1.2)); this.impact(c); }
+      else if (c.kind === 'floor' && c.speed > 0.3) { this.sound('drop', Math.min(1, c.speed / 4)); this.react(1.2); this.sparks.emit(c.x, c.y, c.z, 14, 0.4, 0xb89a74, 0.9, 0.4); }
       else if (c.kind === 'bench' && c.speed > 0.25) this.sound('tap', Math.min(0.5, c.speed / 3));
     }
     m.collisions.length = 0;
@@ -755,6 +782,57 @@ export class Game3D {
     if (ms && this.haptics !== false && navigator.vibrate) navigator.vibrate(Math.round(ms));
     if (kind === 'click') this.shake = Math.max(this.shake || 0, 0.004 * vol);
     if (kind === 'drop') this.shake = Math.max(this.shake || 0, 0.006);
+  }
+
+  /** Names shown on the blackboard; the tally resets when the players change. */
+  setPlayers(names) {
+    if (names.join('|') !== this.names.join('|')) this.wins = [0, 0];
+    this.names = names.slice();
+    this.room.setChalk(this.names, this.wins);
+  }
+
+  /** Sparks, crowd and slow motion for a pen-on-pen hit. */
+  impact(c) {
+    const k = Math.min(1, c.speed / 1.5);
+    if (c.speed > 0.15) this.sparks.hit(c.x, c.y, c.z, k);
+    if (c.speed > 0.25) this.react(Math.min(0.7, k));
+    if (c.speed > 0.9 && !(this.slowT > 0)) { this.slowT = 0.45; this.sound('whoosh', k); }
+  }
+
+  /** Per-frame pen effects: trails, aim tremble, crowd focus, near-edge gasps, winner's victory spin. */
+  penFx(dt) {
+    const moving = this.phase === 'moving' || this.phase === 'falling';
+    const tv = this.penViews[this.turn];
+    for (const v of this.penViews) v.trail.update(v.group.position, dt);
+    if (tv) this.audience.watch(tv.group.position);
+    if (this.aim && tv) { // pen trembles harder the further you pull
+      const f = this.aimFraction || 0;
+      tv.group.position.x += (Math.random() - 0.5) * 0.0016 * f;
+      tv.group.position.z += (Math.random() - 0.5) * 0.0016 * f;
+    }
+    // a pen that stops right at the edge makes everyone gasp
+    if (this.wasMoving && this.phase === 'handoff' || this.wasMoving && this.phase === 'aim') {
+      const B = SETTINGS.bench;
+      for (const v of this.penViews) {
+        if (v.pen.fallen) continue;
+        const t = v.group.position, ax = penAxis(v.pen.body), hl = v.pen.spec.length / 2;
+        const ex = Math.abs(t.x) + Math.abs(ax.x) * hl, ez = Math.abs(t.z) + Math.abs(ax.z) * hl;
+        if (B.w / 2 - ex < 0.02 || B.d / 2 - ez < 0.02) { this.audience.gasp(); this.sound('ooh', 0.9); break; }
+      }
+    }
+    this.wasMoving = moving;
+    if (this.aim) this.updateAimUI(); // keep the path dots marching
+    const w = this.match?.result?.winner;
+    const win = this.phase === 'over' && (w === 0 || w === 1) ? this.penViews[w] : null;
+    if (win) { // winner rises and spins under a spotlight
+      this.winT = (this.winT || 0) + dt;
+      const e = Math.min(1, this.winT / 0.8);
+      win.group.position.y += 0.05 * e + Math.sin(this.winT * 3) * 0.004 * e;
+      win.group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.winT * 3 * e));
+      win.blob.material.opacity = 0.3;
+      this.renderer.shadowMap.needsUpdate = true;
+    } else this.winT = 0;
+    this.spot.update(dt, win ? win.group.position : null, !!win);
   }
 
   /** Crowd reaction: classmates jump and wave, with a cheer for big moments. */
@@ -811,6 +889,19 @@ export class Game3D {
         g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
         src.connect(f).connect(g).connect(out); src.start(st); src.stop(st + dur + 0.05);
       }
+    } else if (kind === 'clap') { // a room clapping on the beat
+      for (let i = 0; i < 6; i++) {
+        const st = now + Math.random() * 0.03, src = a.createBufferSource(); src.buffer = this.noise;
+        const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1200 + Math.random() * 900; f.Q.value = 1.2;
+        const g = a.createGain(); g.gain.setValueAtTime(0.35 * vol, st); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.05);
+        src.connect(f).connect(g).connect(out); src.start(st, Math.random() * 0.1, 0.07);
+      }
+    } else if (kind === 'whoosh') { // slow-motion swell
+      const src = a.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const f = a.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+      f.frequency.setValueAtTime(300, now); f.frequency.exponentialRampToValueAtTime(1600, now + 0.5);
+      const g = a.createGain(); g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.3 * vol, now + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+      src.connect(f).connect(g).connect(out); src.start(now); src.stop(now + 0.65);
     } else if (kind === 'popper') { // party popper bang + paper crackle
       burst(0.08, 'lowpass', 900, 0.7, 1.0 * vol);
       burst(0.05, 'highpass', 3000, 0.7, 0.6 * vol);

@@ -89,7 +89,7 @@ export default function App() {
   },[haptics]);
   // hide the how-to hint once the first flick of a match has been made
   useEffect(()=>{if(state.phase==='moving')setShots((n)=>n+1);if(state.phase==='intro')setShots(0);},[state.phase]);
-  const start = () => gameRef.current.start(picks);
+  const start = () => { gameRef.current.setPlayers([nameOf(0), nameOf(1)]); gameRef.current.start(picks); };
   const toggleMute = () => {localStorage.penMuted=muted?'off':'on';setMuted(!muted);};
   const home=()=>{setOnline(null);setMenu('home');};
   const { phase, turn, result } = state;
