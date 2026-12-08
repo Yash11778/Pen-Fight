@@ -1,0 +1,694 @@
+// Pen Fight 3D controller: scene, seated cameras, turn sequence, aiming, sound.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {
+  SETTINGS, PENS, PLAYER_COLORS, initPhysics, createMatch, fire, stepMatch, shotFromPull, penAxis,
+} from './physics3d.js';
+import { buildPen } from './pens3d.js';
+import { makeBenchTexture, makeFloorTile } from './textures.js';
+
+/* Camera / turn-flow tuning */
+export const CAMERA = {
+  fov: 46,
+  seat: { radius: 0.74, height: 0.52, lookZ: -0.05, fitHalfWidth: 0.56, portraitElevation: 1.2 },
+  portraitFov: 64, // seat pose for Player 1 (+z); Player 2 is mirrored
+  introHold: 0.9, introGlide: 1.4, // seconds
+  orbitTime: 1.0, orbitBulge: 0.38, orbitLift: 0.1,
+  fallWatch: 1.9, // seconds to watch a falling pen before showing the winner
+  pullbackRate: 1.4, pullbackMax: 1, // ease-back when pens leave the frame during a shot
+};
+
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export class Game3D {
+  constructor(container, { onState } = {}) {
+    this.container = container;
+    this.onState = onState || (() => {});
+    this.phase = 'idle'; // idle | intro | aim | moving | handoff | falling | over
+    this.turn = 0;
+    this.muted = false;
+    this.match = null;
+    this.acc = 0;
+    this.time = 0;
+    this.aim = null;
+    this.pull = 0;
+
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.05;
+    r.domElement.className = 'stage';
+    container.appendChild(r.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.01, 30);
+    this.rig = { pos: new THREE.Vector3(0, 1.6, 0.4), target: new THREE.Vector3() };
+    this.buildScene();
+    this.displayPens=new THREE.Group();
+    this.scene.add(this.displayPens);
+    for(const [index,type] of ['fountain','ballpoint'].entries()){
+      const pen=buildPen(type,PLAYER_COLORS[index]);
+      pen.rotation.y=index?-.38:.22;
+      pen.position.set(index?.035:-.016,PENS[type].radius,index?.025:-.032);
+      const shadow=new THREE.Mesh(new THREE.PlaneGeometry(.18,.033),new THREE.MeshBasicMaterial({map:this.blobTex,transparent:true,opacity:.55,depthWrite:false}));
+      shadow.rotation.order='YXZ';shadow.rotation.set(-Math.PI/2,pen.rotation.y,0,'YXZ');
+      shadow.position.set(pen.position.x,.0006,pen.position.z);
+      this.displayPens.add(pen,shadow);
+    }
+    this.buildAimUI();
+    this.resize();
+    this._onResize = () => this.resize();
+    window.addEventListener('resize', this._onResize);
+    this.bindInput();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.loop(t));
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('resize', this._onResize);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.forceLabel.remove();
+  }
+
+  emit(extra = {}) {
+    this.onState({ phase: this.phase, turn: this.turn, result: this.match?.result || null, ...extra });
+  }
+
+  /* ================= scene ================= */
+  buildScene() {
+    const B = SETTINGS.bench;
+    const scene = (this.scene = new THREE.Scene());
+    scene.background = new THREE.Color(0xc9b597);
+    scene.fog = new THREE.Fog(0xc9b597, 2.2, 7.5);
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.45;
+
+    // warm afternoon sun through the window on the -x side
+    const sun = (this.sun = new THREE.DirectionalLight(0xffd29a, 3.2));
+    sun.position.set(-1.5, 1.25, 0.55);
+    sun.castShadow = true;
+    const shadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    Object.assign(sun.shadow.camera, { left: -0.8, right: 0.8, top: 0.8, bottom: -0.8, near: 0.5, far: 4.5 });
+    sun.shadow.bias = -0.0002;
+    sun.shadow.normalBias = 0.0015;
+    sun.shadow.radius = 3;
+    scene.add(sun);
+    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x6a5440, 0.75));
+
+    // bench top: textured plane + rounded thick slab
+    const tex = makeBenchTexture(2, B.w * 1000, B.d * 1000);
+    this.drawDoodles(tex);
+    const map = new THREE.CanvasTexture(tex);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const topMat = new THREE.MeshPhysicalMaterial({ map, roughness: 0.62, clearcoat: 0.25, clearcoatRoughness: 0.45 });
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(B.w - B.edgeRadius * 1.2, B.d - B.edgeRadius * 1.2), topMat);
+    top.rotation.x = -Math.PI / 2;
+    top.position.y = 0.0002;
+    top.receiveShadow = true;
+    scene.add(top);
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0x8a5a30, roughness: 0.7 });
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(B.w, B.thick, B.d, 4, B.edgeRadius), slabMat);
+    slab.position.y = -B.thick / 2;
+    slab.castShadow = slab.receiveShadow = true;
+    scene.add(slab);
+
+    // iron bench frame + seat planks for both players
+    const iron = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, metalness: 0.3 });
+    const legH = -B.floorY - B.thick;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, legH, 0.03), iron);
+      leg.position.set(sx * (B.w / 2 - 0.06), -B.thick - legH / 2, sz * (B.d / 2 - 0.05));
+      leg.castShadow = true;
+      scene.add(leg);
+    }
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x7a4c27, roughness: 0.75 });
+    for (const sz of [-1, 1]) {
+      const seat = new THREE.Mesh(new RoundedBoxGeometry(B.w, 0.03, 0.26, 3, 0.008), plankMat);
+      seat.position.set(0, B.floorY + 0.42, sz * (B.d / 2 + 0.3));
+      seat.castShadow = seat.receiveShadow = true;
+      scene.add(seat);
+    }
+
+    // floor
+    const ftex = new THREE.CanvasTexture(makeFloorTile());
+    ftex.colorSpace = THREE.SRGBColorSpace;
+    ftex.wrapS = ftex.wrapT = THREE.RepeatWrapping;
+    ftex.repeat.set(12 / 1.2, 12 / 1.2);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.55 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = B.floorY;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    this.buildClassroom();
+
+    // blob contact-shadow texture
+    const sc = document.createElement('canvas');
+    sc.width = 128; sc.height = 32;
+    const g = sc.getContext('2d');
+    const gr = g.createRadialGradient(64, 16, 0, 64, 16, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.setTransform(1, 0, 0, 0.25, 0, 12); g.fillStyle = gr; g.fillRect(0, -64, 128, 256);
+    this.blobTex = new THREE.CanvasTexture(sc);
+    this.penViews = [];
+  }
+
+  drawDoodles(tex) {
+    // a blue ink doodle by Player 1's seat (+z → canvas bottom), red by Player 2's (canvas top)
+    const g = tex.getContext('2d');
+    const s = tex.width / (SETTINGS.bench.w * 1000);
+    const H = tex.height / s;
+    g.save();
+    g.setTransform(s, 0, 0, s, 0, 0);
+    g.lineCap = g.lineJoin = 'round';
+    const doodle = (x, y, color, rot) => {
+      g.save();
+      g.translate(x, y); g.rotate(rot);
+      g.scale(1.25, 1.25); g.strokeStyle = color; g.lineWidth = 2.6; g.globalAlpha = 0.9;
+      // smiley sun with rays + a little star
+      g.beginPath(); g.arc(0, 0, 18, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(-6, -4, 2, 0, Math.PI * 2); g.arc(6, -4, 2, 0, Math.PI * 2); g.fillStyle = color; g.fill();
+      g.beginPath(); g.arc(0, 2, 9, 0.2, Math.PI - 0.2); g.stroke();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        g.beginPath(); g.moveTo(Math.cos(a) * 24, Math.sin(a) * 24); g.lineTo(Math.cos(a) * 33, Math.sin(a) * 33); g.stroke();
+      }
+      g.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? 5 : 12;
+        g.lineTo(62 + Math.cos(a) * rr, 8 + Math.sin(a) * rr);
+      }
+      g.stroke();
+      g.restore();
+    };
+    doodle(300, H - 70, '#1d3fd1', 0.1);
+    doodle(900, 70, '#d42020', Math.PI + 0.15);
+    g.restore();
+  }
+
+  buildClassroom() {
+    // simple, fog-softened room: walls with painted dado, blackboard, window glow, other benches
+    const scene = this.scene, fy = SETTINGS.bench.floorY;
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xeadfc6, roughness: 0.95 });
+    const dadoMat = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.8 });
+    const walls = [
+      { p: [0, 0, -4], r: 0 }, { p: [0, 0, 4], r: Math.PI }, { p: [-4, 0, 0], r: Math.PI / 2 }, { p: [4, 0, 0], r: -Math.PI / 2 },
+    ];
+    for (const w of walls) {
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat);
+      wall.position.set(w.p[0], fy + 1.7, w.p[2]); wall.rotation.y = w.r;
+      const dado = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.1), dadoMat);
+      dado.position.set(w.p[0] * 0.999, fy + 0.55, w.p[2] * 0.999); dado.rotation.y = w.r;
+      scene.add(wall, dado);
+    }
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.1), new THREE.MeshStandardMaterial({ color: 0x23382c, roughness: 0.9 }));
+    board.position.set(0, fy + 1.55, -3.98); scene.add(board);
+    const glow = new THREE.MeshBasicMaterial({ color: 0xfff1cf, fog: false });
+    for (let i = 0; i < 3; i++) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.3), glow);
+      win.position.set(-3.98, fy + 1.6, -2 + i * 2); win.rotation.y = Math.PI / 2; scene.add(win);
+      for (let k = 1; k < 4; k++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.3, 0.025), new THREE.MeshStandardMaterial({ color: 0x3d5148 }));
+        bar.position.set(-3.97, fy + 1.6, -2 + i * 2 - 0.5 + k * 0.25); scene.add(bar);
+      }
+    }
+    const desk = new THREE.MeshStandardMaterial({ color: 0x7d4f2a, roughness: 0.8 });
+    for (const [x, z] of [[-1.8, -1.6], [1.8, -1.6], [-1.8, 1.6], [1.8, 1.6], [0, -2.7], [0, 2.7], [-1.8, 0], [1.8, 0]]) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.5), desk);
+      d.position.set(x, -0.02, z); d.castShadow = true; scene.add(d);
+    }
+  }
+
+  /* ================= match flow ================= */
+  async start(picks) {
+    await initPhysics();
+    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); }
+    this.match = createMatch(picks);
+    this.penViews = this.match.pens.map((p) => this.makePenView(p));
+    this.turn = 0;
+    this.aim = null;
+    this.pull = 0;
+    this.acc = 0;
+    this.camAnim = { kind: 'intro', t: 0 };
+    this.phase = 'intro';
+    this.syncPens();
+    this.emit();
+  }
+
+  receiveBoard(state, seat, sendShot) {
+    if (this.round !== state.round) {
+      this.toMenu();
+      this.round = state.round;
+      this.seat = seat;
+      this.penViews = state.picks.map((type, player) => {
+        const position = new THREE.Vector3(), rotation = new THREE.Quaternion();
+        return this.makePenView({type, player, spec: PENS[type],
+          body: {translation: () => position, rotation: () => rotation}});
+      });
+      this.match = {};
+      const pose = this.seatPose(seat);
+      this.rig.pos.copy(this.poseToPos(pose)); this.rig.target.copy(pose.target);
+    }
+    this.sendShot = sendShot;
+    this.board = state.board;
+    this.canShoot = state.connected.length === 2 && state.connected.every(Boolean) && state.turn === seat;
+    const changed = this.phase !== state.phase || this.turn !== state.turn;
+    this.phase = state.phase; this.turn = state.turn; this.match.result = state.result;
+    if (!this.canShoot || this.phase !== 'aim') this.cancelAim();
+    if (this.phase !== 'moving') this.blendBoard(1);
+    if (changed) this.emit();
+  }
+
+  blendBoard(alpha) {
+    this.board.forEach(({t,q,fallen}, i) => {
+      const pen = this.penViews[i].pen;
+      pen.body.translation().lerp(t, alpha);
+      pen.body.rotation().slerp(new THREE.Quaternion(q.x,q.y,q.z,q.w), alpha);
+      pen.fallen = fallen;
+    });
+  }
+
+  cancelAim() {
+    this.aim = null;
+    this.updateAimUI();
+  }
+
+  toMenu() {
+    this.board = null; this.seat = undefined; this.round = undefined; this.camAnim = null;
+    this.cancelAim();
+    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); }
+    this.penViews = [];
+    this.match = null;
+    this.phase = 'idle';
+    this.emit();
+  }
+
+  makePenView(pen) {
+    const color = PLAYER_COLORS[pen.player];
+    const group = buildPen(pen.type, color);
+    const visual = group.children.slice();
+    // forgiving invisible touch target around the thin pen
+    const hit = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.02, pen.spec.length - 0.01, 4, 8).rotateZ(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    group.add(hit);
+    this.scene.add(group);
+    const blobMat = new THREE.MeshBasicMaterial({ map: this.blobTex, transparent: true, opacity: 0.55, depthWrite: false, color: 0x1a0d00 });
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(pen.spec.length * 1.12, pen.spec.radius * 4.2), blobMat);
+    blob.rotation.order = 'YXZ';
+    this.scene.add(blob);
+    const glowMat = new THREE.MeshBasicMaterial({ map: this.blobTex, transparent: true, opacity: 0, depthWrite: false, color });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(pen.spec.length * 1.45, 0.05), glowMat);
+    glow.rotation.order = 'YXZ';
+    this.scene.add(glow);
+    return { pen, group, visual, hit, blob, glow };
+  }
+
+  syncPens() {
+    for (const v of this.penViews) {
+      const b = v.pen.body;
+      const t = b.translation(), q = b.rotation();
+      v.group.position.set(t.x, t.y, t.z);
+      v.group.quaternion.set(q.x, q.y, q.z, q.w);
+      const ax = penAxis(b);
+      const yaw = Math.atan2(-ax.z, ax.x);
+      const B = SETTINGS.bench;
+      const onTop = t.y > -0.004 && Math.abs(t.x) < B.w / 2 && Math.abs(t.z) < B.d / 2;
+      const lift = clamp((t.y - v.pen.spec.radius) / 0.03, 0, 1);
+      v.blob.visible = onTop;
+      v.blob.position.set(t.x + 0.002, 0.0006, t.z + 0.001);
+      v.blob.rotation.set(-Math.PI / 2, yaw, 0);
+      v.blob.rotation.set(-Math.PI / 2, 0, yaw);
+      v.blob.material.opacity = 0.6 * (1 - lift);
+      v.glow.visible = onTop;
+      v.glow.position.set(t.x, 0.0005, t.z);
+      v.glow.rotation.set(-Math.PI / 2, 0, yaw);
+    }
+  }
+
+  /* ================= camera ================= */
+  seatPose(player, pull = 0) {
+    const C = CAMERA.seat;
+    // distance: at least the landscape seat, more if needed so both side edges stay in frame
+    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * this.camera.aspect);
+    const D = Math.max(Math.hypot(C.radius, C.height), C.fitHalfWidth / Math.tan(hfov / 2));
+    const elev = this.camera.aspect < 1 ? C.portraitElevation : Math.atan2(C.height, C.radius);
+    const s = player === 0 ? 1 : -1;
+    const R = D * Math.cos(elev) * (1 + 0.55 * pull), H = D * Math.sin(elev) * (1 + 0.6 * pull);
+    return {
+      theta: player === 0 ? 0 : Math.PI,
+      R, H,
+      target: new THREE.Vector3(0, -0.02, s * C.lookZ * (1 - 0.5 * pull)),
+    };
+  }
+
+  poseToPos(p) {
+    return new THREE.Vector3(p.R * Math.sin(p.theta), p.H, p.R * Math.cos(p.theta));
+  }
+
+  updateCamera(dt) {
+    const rig = this.rig, a = this.camAnim;
+    this.displayPens.visible=this.phase==='idle';
+    if (this.phase === 'idle') {
+      // slow overview orbit behind the menu
+      const tall=this.camera.aspect<1;
+      const drift=this.homeMotion?Math.sin(this.time*.18)*.012:0;
+      const focusX=tall ? .027 : -.055;
+      rig.pos.set(focusX+.045+drift,tall ? .215 : .107,tall ? .265 : .145);
+      rig.target.set(focusX,0,tall ? .09 : .012);
+    } else if (a && a.kind === 'intro') {
+      a.t += dt;
+      const over = new THREE.Vector3(0, 1.15 * (this.camera.aspect < 1 ? 1.6 : 1), 0.32);
+      const seat = this.seatPose(0);
+      if (a.t < CAMERA.introHold) {
+        rig.pos.copy(over); rig.target.set(0, 0, 0);
+      } else {
+        const e = ease(clamp((a.t - CAMERA.introHold) / CAMERA.introGlide, 0, 1));
+        rig.pos.lerpVectors(over, this.poseToPos(seat), e);
+        rig.target.lerpVectors(new THREE.Vector3(), seat.target, e);
+        if (e >= 1) { this.camAnim = null; this.enterAim(); }
+      }
+    } else if (a && a.kind === 'orbit') {
+      a.t += dt;
+      const e = ease(clamp(a.t / CAMERA.orbitTime, 0, 1));
+      const th = a.th0 + (a.th1 - a.th0) * e;
+      const R = a.R0 + (a.to.R - a.R0) * e + Math.sin(Math.PI * e) * CAMERA.orbitBulge;
+      const H = a.H0 + (a.to.H - a.H0) * e + Math.sin(Math.PI * e) * CAMERA.orbitLift;
+      rig.pos.set(R * Math.sin(th), Math.max(0.12, H), R * Math.cos(th));
+      rig.target.lerpVectors(a.target0, a.to.target, e);
+      if (a.t >= CAMERA.orbitTime + 0.12) { this.camAnim = null; this.enterAim(); }
+    } else if (this.phase === 'aim' || this.phase === 'moving') {
+      if (this.phase === 'moving') this.updatePullback(dt);
+      const p = this.seatPose(this.seat ?? this.turn, ease(this.pull));
+      const k = 1 - Math.exp(-dt * 5);
+      rig.pos.lerp(this.poseToPos(p), k);
+      rig.target.lerp(p.target, k);
+    } else if (this.phase === 'falling' || this.phase === 'over') {
+      const fallen = this.penViews.find((v) => v.pen.fallen);
+      if (fallen) {
+        const t = fallen.pen.body.translation();
+        // frame the bench edge and the falling pen together
+        const B = SETTINGS.bench;
+        const edge = new THREE.Vector3(clamp(t.x, -B.w / 2, B.w / 2), 0, clamp(t.z, -B.d / 2, B.d / 2));
+        const pen = new THREE.Vector3(t.x, Math.max(t.y, B.floorY + 0.05), t.z);
+        const off = pen.clone().sub(edge);
+        off.setLength(Math.min(off.length(), 0.35)); // never chase the pen far from the bench
+        const want = edge.add(off.multiplyScalar(0.6));
+        rig.target.lerp(want, 1 - Math.exp(-dt * 2.2));
+        // rise and back off a little so the drop to the floor stays in view
+        const p = this.seatPose(this.seat ?? this.turn, 1);
+        rig.pos.lerp(this.poseToPos(p), 1 - Math.exp(-dt * 1.5));
+      }
+    }
+    this.camera.position.copy(rig.pos);
+    this.camera.lookAt(rig.target);
+  }
+
+  updatePullback(dt) {
+    // if a moving pen leaves the frame, ease back just enough to keep it visible
+    let outside = false;
+    const v = new THREE.Vector3();
+    for (const pv of this.penViews) {
+      if (pv.pen.fallen) continue;
+      const t = pv.pen.body.translation();
+      const ax = penAxis(pv.pen.body), hl = pv.pen.spec.length / 2;
+      for (const s of [-hl, hl]) {
+        v.set(t.x + ax.x * s, t.y, t.z + ax.z * s).project(this.camera);
+        if (Math.abs(v.x) > 0.94 || v.y > 0.9 || v.y < -0.96) outside = true;
+      }
+    }
+    if (outside) this.pull = Math.min(CAMERA.pullbackMax, this.pull + dt * CAMERA.pullbackRate);
+  }
+
+  startOrbit(toPlayer) {
+    const pos = this.rig.pos;
+    const th0 = Math.atan2(pos.x, pos.z);
+    const to = this.seatPose(toPlayer);
+    let th1 = to.theta;
+    while (th1 <= th0 + 0.01) th1 += Math.PI * 2; // always travel the same way round
+    if (th1 - th0 > Math.PI * 1.5) th1 -= Math.PI * 2;
+    this.camAnim = {
+      kind: 'orbit', t: 0, th0, th1, to,
+      R0: Math.hypot(pos.x, pos.z), H0: pos.y, target0: this.rig.target.clone(),
+    };
+  }
+
+  enterAim() {
+    this.pull = 0;
+    this.phase = 'aim';
+    this.emit();
+  }
+
+  /* ================= input ================= */
+  buildAimUI() {
+    const mat = (this.arrowMat = new THREE.MeshBasicMaterial({ color: 0x55ff77, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false }));
+    const arrow = (this.arrow = new THREE.Group());
+    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    const tri = new THREE.Shape();
+    tri.moveTo(0, -0.5); tri.lineTo(1, 0); tri.lineTo(0, 0.5); tri.closePath();
+    const head = new THREE.Mesh(new THREE.ShapeGeometry(tri), mat);
+    this.arrowParts = { shaft, head };
+    arrow.add(shaft, head);
+    arrow.rotation.order = 'YXZ';
+    arrow.visible = false;
+    arrow.renderOrder = 5;
+    this.scene.add(arrow);
+    const dot = (this.contactDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0035, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false })
+    ));
+    dot.rotation.x = -Math.PI / 2;
+    dot.visible = false;
+    dot.renderOrder = 6;
+    this.scene.add(dot);
+
+    const lbl = (this.forceLabel = document.createElement('div'));
+    lbl.className = 'force-label';
+    lbl.innerHTML = '<span></span><i><b></b></i>';
+    lbl.style.display = 'none';
+    document.body.appendChild(lbl);
+  }
+
+  rayFromEvent(e) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, this.camera);
+    return rc;
+  }
+
+  planePoint(rc, y) {
+    const p = new THREE.Vector3();
+    return rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), p) ? p : null;
+  }
+
+  bindInput() {
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => {
+      this.unlockAudio();
+      if ((this.board && !this.canShoot) || this.phase !== 'aim' || this.aim) return;
+      const view = this.penViews[this.turn];
+      const rc = this.rayFromEvent(e);
+      if (!rc.intersectObject(view.hit, false).length) return;
+      const body = view.pen.body, t = body.translation(), ax = penAxis(body);
+      // flick point: actual pen surface under the finger, else nearest point along the barrel
+      const surf = rc.intersectObjects(view.visual, false)[0];
+      let cx, cz;
+      if (surf) { cx = surf.point.x; cz = surf.point.z; } else {
+        const hp = rc.intersectObject(view.hit, false)[0].point;
+        const s = clamp((hp.x - t.x) * ax.x + (hp.z - t.z) * ax.z, -view.pen.spec.length / 2, view.pen.spec.length / 2);
+        cx = t.x + ax.x * s; cz = t.z + ax.z * s;
+      }
+      const start = this.planePoint(rc, t.y);
+      if (!start) return;
+      this.aim = { id: e.pointerId, contact: { x: cx, z: cz, y: t.y }, start, now: start.clone(), cx: e.clientX, cy: e.clientY };
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      this.updateAimUI();
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!this.aim || e.pointerId !== this.aim.id) return;
+      const p = this.planePoint(this.rayFromEvent(e), this.aim.start.y);
+      if (p) this.aim.now = p;
+      this.aim.cx = e.clientX; this.aim.cy = e.clientY;
+      this.updateAimUI();
+    });
+    const end = (e, cancel) => {
+      if (!this.aim || e.pointerId !== this.aim.id) return;
+      const a = this.aim;
+      this.aim = null;
+      this.updateAimUI();
+      if (cancel) return;
+      const shot = shotFromPull({ x: a.start.x - a.now.x, z: a.start.z - a.now.z });
+      if (!shot.cancelled) this.shoot(a.contact, shot.dir, shot.fraction);
+    };
+    el.addEventListener('pointerup', (e) => end(e, false));
+    el.addEventListener('lostpointercapture', (e) => end(e, true));
+    el.addEventListener('pointercancel', (e) => end(e, true));
+  }
+
+  updateAimUI() {
+    const a = this.aim;
+    if (!a) {
+      this.arrow.visible = false; this.contactDot.visible = false; this.forceLabel.style.display = 'none';
+      return;
+    }
+    const shot = shotFromPull({ x: a.start.x - a.now.x, z: a.start.z - a.now.z });
+    const f = shot.fraction;
+    this.contactDot.visible = true;
+    this.contactDot.position.set(a.contact.x, a.contact.y + 0.0065, a.contact.z);
+    const color = new THREE.Color().setHSL((1 - f) * 0.33, 0.9, 0.55);
+    if (!shot.cancelled) {
+      const len = 0.03 + f * 0.17, w = 0.004 + f * 0.003, hs = 0.014 + f * 0.006;
+      this.arrowMat.color.copy(color);
+      this.arrowParts.shaft.scale.set(len - hs, w, 1);
+      this.arrowParts.shaft.position.set((len - hs) / 2, 0, 0);
+      this.arrowParts.head.scale.set(hs, hs * 1.1, 1);
+      this.arrowParts.head.position.set(len - hs, 0, 0);
+      // painted on the wood: lies in the tabletop plane, starting at the contact point
+      this.arrow.position.set(a.contact.x, 0.0009, a.contact.z);
+      this.arrow.rotation.set(0, Math.atan2(-shot.dir.z, shot.dir.x), -0, 'YXZ');
+      this.arrow.rotation.x = -Math.PI / 2;
+      this.arrow.visible = true;
+    } else this.arrow.visible = false;
+    const L = this.forceLabel;
+    L.style.display = 'block';
+    L.style.left = clamp(a.cx, 62, innerWidth-62) + 'px';
+    L.style.top = Math.max(40, a.cy - 48) + 'px';
+    L.firstChild.textContent = shot.cancelled ? 'Release to cancel' : `Force ${Math.round(f * 100)}%`;
+    const bar = L.querySelector('b');
+    bar.style.width = (shot.cancelled ? 0 : f * 100) + '%';
+    bar.style.background = color.getStyle();
+  }
+
+  /** Fire the current player's pen (also used by tests). contact = world {x,z}. */
+  shoot(contact, dir, fraction) {
+    if (this.phase !== 'aim') return;
+    if (this.board) { if (this.canShoot) this.sendShot({contact,dir,fraction}); return; }
+    fire(this.match, this.turn, contact, dir, fraction);
+    this.sound('flick', 0.3 + fraction * 0.5);
+    this.phase = 'moving';
+    this.emit();
+  }
+
+  /* ================= loop ================= */
+  loop(t) {
+    this.raf = requestAnimationFrame((tt) => this.loop(tt));
+    const dt = Math.min(0.1, (t - this.last) / 1000);
+    this.last = t;
+    this.time += dt;
+    if (this.match && this.phase !== 'idle') {
+      if (this.board) this.blendBoard(1 - Math.exp(-dt * 30));
+      else this.acc += dt;
+      while (this.acc >= SETTINGS.step) {
+        this.acc -= SETTINGS.step;
+        this.tick();
+      }
+      this.syncPens();
+      const turnView = this.penViews[this.turn];
+      for (const v of this.penViews) {
+        const on = v === turnView && this.phase === 'aim';
+        v.glow.material.opacity = on ? 0.3 + 0.2 * Math.sin(this.time * 4) : Math.max(0, v.glow.material.opacity - dt * 2);
+      }
+    }
+    this.updateCamera(dt);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  tick() {
+    const m = this.match;
+    const hadResult = !!m.result;
+    const { settled } = stepMatch(m);
+    for (const c of m.collisions) {
+      if (c.kind === 'pen' && c.speed > 0.03) this.sound('click', Math.min(1, c.speed / 1.2));
+      else if (c.kind === 'floor' && c.speed > 0.3) this.sound('drop', Math.min(1, c.speed / 4));
+      else if (c.kind === 'bench' && c.speed > 0.25) this.sound('tap', Math.min(0.5, c.speed / 3));
+    }
+    m.collisions.length = 0;
+    if (!hadResult && m.result) {
+      this.phase = 'falling';
+      this.fallTimer = 0;
+      this.emit();
+    }
+    if (this.phase === 'falling') {
+      this.fallTimer += SETTINGS.step;
+      if (this.fallTimer > CAMERA.fallWatch) { this.phase = 'over'; this.emit(); }
+      return;
+    }
+    if (this.phase === 'moving' && settled) {
+      for (const p of m.pens) if (!p.fallen) { p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
+      this.turn = 1 - this.turn;
+      this.phase = 'handoff';
+      this.startOrbit(this.turn);
+      this.emit();
+    }
+  }
+
+  resize() {
+    if (this.aim) this.cancelAim();
+    const W = this.container.clientWidth || window.innerWidth, H = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(W, H);
+    this.camera.aspect = W / H;
+    this.camera.fov = this.camera.aspect < 1 ? CAMERA.portraitFov : CAMERA.fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /* ================= sound ================= */
+  unlockAudio() {
+    if (this.audio) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.audio = new AC();
+      const sr = this.audio.sampleRate, len = Math.floor(sr * 0.25);
+      this.noise = this.audio.createBuffer(1, len, sr);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    } catch { this.audio = null; }
+  }
+
+  sound(kind, vol) {
+    const a = this.audio;
+    if (!a || this.muted) return;
+    const now = a.currentTime;
+    const out = a.createGain();
+    out.connect(a.destination);
+    const burst = (dur, type, freq, q, gain) => {
+      const src = a.createBufferSource();
+      src.buffer = this.noise;
+      const f = a.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = a.createGain();
+      g.gain.setValueAtTime(gain, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(f).connect(g).connect(out);
+      src.start(now, Math.random() * 0.1, dur + 0.02);
+    };
+    const ping = (freq, dur, gain) => {
+      const o = a.createOscillator(); o.frequency.value = freq; o.type = 'triangle';
+      const g = a.createGain();
+      g.gain.setValueAtTime(gain, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o.connect(g).connect(out); o.start(now); o.stop(now + dur + 0.01);
+    };
+    if (kind === 'click') { // crisp plastic-on-plastic
+      burst(0.03, 'highpass', 2800, 0.8, 0.9 * vol);
+      ping(3600 + Math.random() * 600, 0.035, 0.25 * vol);
+    } else if (kind === 'flick') { // fingernail snap
+      burst(0.025, 'bandpass', 1800, 1.5, 0.8 * vol);
+    } else if (kind === 'tap') {
+      burst(0.03, 'bandpass', 900, 2, 0.4 * vol);
+    } else if (kind === 'drop') { // quiet floor drop
+      burst(0.14, 'lowpass', 500, 0.7, 0.5 * vol);
+      burst(0.04, 'bandpass', 2200, 2, 0.15 * vol);
+    }
+  }
+}
