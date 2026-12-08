@@ -142,3 +142,21 @@ button:disabled { opacity: .5; cursor: default; }
   .card.select .primary { position: sticky; bottom: 0; width: 100%; margin-top: 4px; }
   .card.select > .link { margin: 8px auto 12px; }
 }
+/* short landscape phones: each player's three pens in one row, Start always visible */
+@media (max-height: 500px) and (orientation: landscape) {
+  .card.select { padding: 8px 12px 0; max-width: 100%; }
+  .card.select h1 { font-size: 18px; }
+  .card.select .sub { display: none; }
+  .pickers { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 6px; }
+  .picker { display: grid; grid-template-columns: 110px repeat(3, 1fr); align-items: stretch; gap: 6px; min-width: 0; }
+  .picker-title { justify-content: flex-start; }
+  .picker-title .dot { display: none; }
+  .name-input { width: 100%; font-size: 13px; padding: 4px 6px; }
+  .pen-opt { padding: 4px 7px 5px; }
+  .pen-opt .preview { height: 22px; }
+  .pen-name { font-size: 11px; }
+  .pen-meta { display: none; }
+  .bar small { font-size: 7px; }
+  .card.select .primary { position: sticky; bottom: 0; width: 100%; padding: 8px; }
+  .card.select > .link { margin: 4px auto 8px; }
+}
