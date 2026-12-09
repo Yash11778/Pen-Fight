@@ -745,7 +745,7 @@ export class Game3D {
       this.celebrated = true; this.sound('popper', 1); this.sound('cheer', 1);
       const w = this.match?.result?.winner;
       if (w === 0 || w === 1) { this.audience.celebrate(w === 0 ? 1 : -1); this.wins[w]++; this.room.setChalk(this.names, this.wins, this.records); }
-      else this.react(1.4);
+      else this.react(1.4, null);
     } else if (this.phase !== 'over' && this.phase !== 'falling' && this.celebrated) { this.celebrated = false; this.audience.reset(); }
     if (this.audience.update(dt, this.time, this.camera.position, this.camera, this.homeMotion !== false)) this.sound('clap', 0.6);
     this.room.update(dt, this.time);
@@ -884,10 +884,10 @@ export class Game3D {
   }
 
   /** Crowd reaction: classmates jump and wave, with a cheer for big moments. */
-  react(level) {
+  react(level, side = this.turn === 0 ? 1 : -1) {
     if (!this.audience) return;
     const was = this.audience.excite;
-    this.audience.cheer(level);
+    this.audience.cheer(level, side);
     if (level >= 0.9 && was < 0.6) this.sound('cheer', Math.min(1, level));
     else if (level >= 0.3 && was < 0.2) this.sound('ooh', level);
   }

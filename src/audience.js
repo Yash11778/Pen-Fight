@@ -9,14 +9,17 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 // Rigged human models (Microsoft Rocketbox, MIT licence; see src/assets/students/LICENSE-Rocketbox.txt).
 // They load in the background; until they arrive, or if they fail, the procedural students stay.
-// one-time recolour of the textures: Indian skin tones, dark hair and modern shirt colours
-const VARIANTS = [
-  { skin: '#b98560', hair: '#0e0a08', shirt: '#26262c' },
-  { skin: '#a87452', hair: '#0b0806', shirt: '#c9a23a' },
-  { skin: '#a8744f', hair: '#100b08', shirt: '#2f7f86' },
-  { skin: '#b8845e', hair: '#0d0907', shirt: '#7a2a3a' },
-  { skin: '#9e6c4c', hair: '#0c0806', shirt: '#3a4f9a' },
-  { skin: '#a26f4c', hair: '#0f0a07', shirt: '#d8d2c6' },
+// one-time recolour of the textures: Indian skin tones, dark hair, and modern shirts, sleeves and trousers
+const VARIANTS = [ // pants: null keeps the light denim; sleeve: the long sleeves under a tee
+  { skin: '#b98560', hair: '#0e0a08', shirt: '#26262c', pants: null, sleeve: '#e8e4dc' },
+  { skin: '#a87452', hair: '#0b0806', shirt: '#c9a23a', pants: '#2a3550', sleeve: '#2a2a2e' },
+  { skin: '#a8744f', hair: '#100b08', shirt: '#2f7f86', pants: '#b59a6e', sleeve: '#e8e4dc' },
+  { skin: '#b8845e', hair: '#0d0907', shirt: '#7a2a3a', pants: '#26262a', sleeve: '#9a9ca2' },
+  { skin: '#9e6c4c', hair: '#0c0806', shirt: '#d98ba0', pants: null, sleeve: '#f0e2e6' },
+  { skin: '#a26f4c', hair: '#0f0a07', shirt: '#d8d2c6', pants: '#5a6040', sleeve: '#3a3f4a' },
+  { skin: '#b07c57', hair: '#0d0907', shirt: '#b3322f', pants: '#2a3550', sleeve: '#2a2a2e' },
+  { skin: '#a67250', hair: '#0e0a08', shirt: '#5f9fd0', pants: '#6b6e74', sleeve: '#e8e4dc' },
+  { skin: '#b3805b', hair: '#0c0806', shirt: '#5f6b3a', pants: '#26262a', sleeve: '#c9b48a' },
 ];
 function hsv(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -24,7 +27,7 @@ function hsv(r, g, b) {
   if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
 }
-function recolor(tex, v, size) {
+function recolor(tex, v, size, body) {
   const img = tex.image, c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -37,25 +40,27 @@ function recolor(tex, v, size) {
   const ug = up.getContext('2d', { willReadFrequently: true }); ug.imageSmoothingQuality = 'high'; ug.drawImage(sc, 0, 0, size, size);
   const reg = ug.getImageData(0, 0, size, size).data;
   const T = (hex) => { const k = new THREE.Color(hex); return [k.r * 255, k.g * 255, k.b * 255]; };
-  const skin = T(v.skin), hair = T(v.hair), shirt = T(v.shirt);
-  const cls = new Uint8Array(px.length / 4); // 1 skin, 2 hair, 3 shirt
+  const skin = T(v.skin), hair = T(v.hair), shirt = T(v.shirt), pants = v.pants && T(v.pants), sleeve = T(v.sleeve);
+  const cls = new Uint8Array(px.length / 4); // 1 skin, 2 hair, 3 shirt, 4 denim, 5 white sleeves
   let skinSum = 0, skinN = 0;
   for (let i = 0; i < px.length; i += 4) {
     const [h, s, val] = hsv(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
     if (val < 0.06) continue;
-    const [rh, rs] = hsv(reg[i] / 255, reg[i + 1] / 255, reg[i + 2] / 255);
+    const [rh, rs, rv] = hsv(reg[i] / 255, reg[i + 1] / 255, reg[i + 2] / 255);
     const warm = h < 60 || h > 340;
     if (warm && rh >= 27 && rh < 60 && rs > 0.2) cls[i / 4] = 2;
     else if (warm && s > 0.1 && s < 0.7) { cls[i / 4] = 1; skinSum += val; skinN++; }
     else if (s > 0.38 && h >= 60) cls[i / 4] = 3;
+    else if (body && pants && rh > 185 && rh < 240 && rs > 0.06 && s < 0.45) cls[i / 4] = 4; // denim, decided by region so faded patches follow
+    else if (body && rs < 0.1 && rv > 0.6 && s < 0.2) cls[i / 4] = 5;
   }
   // skin keeps its painted shading relative to this model's own average, so light and dark models land on the same tone
   const skinRef = skinN ? skinSum / skinN : 0.7;
   for (let i = 0; i < px.length; i += 4) {
     const c = cls[i / 4]; if (!c) continue;
     const val = Math.max(px[i], px[i + 1], px[i + 2]) / 255;
-    const t = c === 1 ? skin : c === 2 ? hair : shirt;
-    const k = c === 1 ? Math.min(1.5, val / skinRef) : c === 2 ? 0.6 + val * 0.7 : val / 0.8;
+    const t = c === 1 ? skin : c === 2 ? hair : c === 3 ? shirt : c === 4 ? pants : sleeve;
+    const k = c === 1 ? Math.min(1.5, val / skinRef) : c === 2 ? 0.6 + val * 0.7 : c === 4 ? val / 0.75 : c === 5 ? val / 0.9 : val / 0.8;
     const mix = c === 1 ? 0.9 : 1;
     px[i] += (Math.min(255, t[0] * k) - px[i]) * mix; px[i + 1] += (Math.min(255, t[1] * k) - px[i + 1]) * mix; px[i + 2] += (Math.min(255, t[2] * k) - px[i + 2]) * mix;
   }
@@ -608,7 +613,7 @@ export class Audience {
     this.sources = got;
     this.kids.forEach((k, i) => {
       const pool = MODELS[k.look.girl ? 'girl' : 'boy'].filter((n) => got[n]);
-      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], ((i >> 1) + (k.look.girl ? 0 : 3)) % VARIANTS.length)); }
+      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], (i * 5 + (k.look.girl ? 0 : 4)) % VARIANTS.length)); }
     });
     this.setShadows(this.detail === 'high' || (!this.low && this.detail !== 'low'));
   }
@@ -623,7 +628,7 @@ export class Audience {
       if (!o.isMesh) return;
       for (const m of [].concat(o.material)) {
         if (mats.has(m) || !m.map) continue;
-        const c = m.clone(); c.map = recolor(m.map, VARIANTS[vi], size); c.roughness = 0.75;
+        const c = m.clone(); c.map = recolor(m.map, VARIANTS[vi], size, /body/.test(m.name)); c.roughness = 0.75;
         this.disposables.push(c, c.map); mats.set(m, c);
       }
     });
@@ -720,11 +725,11 @@ export class Audience {
   }
 
   /** level 0..1: a near miss gets a murmur, a pen hitting the floor gets the whole room. */
-  cheer(level) { this.excite = Math.min(1.4, Math.max(this.excite, level)); if (level > 0.8) this.flashes(); }
+  cheer(level, side = null) { this.hitSide = side; this.excite = Math.min(1.4, Math.max(this.excite, level)); if (level > 0.8) this.flashes(); }
   gasp() { if (this.mood !== 'end') { this.mood = 'gasp'; this.gaspT = 1.6; } }
   /** winnerSide: +1 when player 1 (at +z) won, -1 for player 2. */
   celebrate(winnerSide) { this.mood = 'end'; this.winnerSide = winnerSide; this.endT = 0; this.excite = 1.4; this.flashes(); }
-  reset() { this.mood = 'watch'; this.excite = 0; }
+  reset() { this.mood = 'watch'; this.excite = 0; this.hitSide = null; }
   flashes() { for (const k of this.kids) if (k.flash && Math.random() < 0.8) k.flashT = 0.15 + Math.random() * 0.5; }
   watch(p) { this.focus.copy(p); }
 
@@ -736,7 +741,7 @@ export class Audience {
     if (this.mood === 'end') {
       const prev = this.endT; this.endT += dt;
       const b0 = Math.floor((prev - 1.2) / 0.5), b1 = Math.floor((this.endT - 1.2) / 0.5);
-      beat = this.endT > 1.2 && this.endT < 7 && b1 !== b0;
+      beat = this.endT > 3 && this.endT < 7 && b1 !== b0;
     }
     this.frame++;
     const step = this.detail === 'low' ? 3 : this.low ? 2 : 1;
@@ -759,16 +764,26 @@ export class Audience {
   pose(k, t, amp) {
     const P = k.pose, e = Math.min(1, this.excite * k.fan);
     const losing = this.mood === 'end' && k.side !== this.winnerSide;
-    P.bounce = 0; P.mouth = 0; P.clap = false; P.spine = 0; P.tilt = 0;
+    P.bounce = 0; P.mouth = 0; P.clap = false; P.spine = 0; P.tilt = 0; P.yaw = 0;
     const rest = { relaxed: [[0.05, 0.1, -0.18], [0.05, 0.1, -0.18]], behind: [[0.35, 0.18, -0.55], [0.35, 0.18, -0.55]], hip: [[0.05, 0.1, -0.18], [-0.1, 0.7, -1.7]] }[k.idle];
     if (this.mood === 'end' && losing && this.endT < 1.4) { // groan: shoulders slump, head drops, a hand to the forehead
       P.l = [0.05, 0.08, -0.1]; P.r = [-0.9, 0.55, -2.25]; P.head = 0.75; P.spine = 0.12; P.yaw = 0;
       return;
     }
-    if (this.mood === 'end' && (losing || this.endT > 3)) { // clap along in rhythm, hands meeting in front of the chest
+    const gi = Math.round(k.phase / 1.7); // each student has their own favourite gesture
+    const mix = (a, b, u) => a.map((x, j) => x + (b[j] - x) * u);
+    if (losing) { // the losing side stays sad: heads down, a slow shake, hands to head or face; no clapping
+      const g = gi % 3;
+      P.spine = 0.16; P.head = 0.62; P.tilt = Math.sin(t * 0.3 + k.phase) * 0.02 * amp;
+      P.l = g === 2 ? [-0.75, 0.55, -2.25] : [-0.12, 0.06, -0.3];
+      P.r = g === 0 ? [-0.12, 0.06, -0.3] : [-0.9, 0.55, -2.25];
+      P.yaw = g === 0 ? Math.sin(t * 2.2 + k.phase) * 0.35 * amp : 0;
+      return;
+    }
+    if (this.mood === 'end' && this.endT > 3) { // winners settle into clapping along in rhythm
       const c = Math.abs(Math.sin((this.endT - 1.2) * Math.PI * 2));
       P.l = [-0.85, -0.445 + c * 0.1, -1.05]; P.r = [-0.85, -0.445 + c * 0.1, -1.05]; P.clap = true;
-      P.head = 0.15; P.mouth = losing ? 0 : 0.6; P.yaw = 0;
+      P.head = 0.15; P.mouth = 0.6; P.yaw = 0;
       return;
     }
     if (this.mood === 'end') { // winners' side jumps and punches the air
@@ -780,20 +795,27 @@ export class Audience {
       P.l = [-0.75, 0.55, -2.25]; P.r = [-0.75, 0.55, -2.25]; P.head = 0.2; P.mouth = 0.8; P.spine = -0.05;
       return;
     }
-    // a hit lifts the arms forward and up: a bent-elbow fist pump for small hits, both arms overhead for big ones
-    const lift = (r, e, w) => {
-      if (e <= 0.15) return r;
-      const s = Math.min(1, (e - 0.15) / 0.75), u = s * s * (3 - 2 * s), pump = Math.sin(t * 8 + k.phase + w) * 0.18 * u;
-      return [r[0] + (-2.75 - r[0]) * u + pump, r[1] + (0.3 - r[1]) * u, r[2] + (-0.25 - r[2]) * u - Math.sin(Math.PI * u) * 1.5 + pump];
-    };
-    const one = k.fan < 0.8 && e < 0.8; // quieter students lift just one hand for a small hit
-    P.l = lift(rest[0], one ? 0 : e, 0);
-    P.r = k.phone && e < 0.5 ? [-1.15, 0.12, -1.0] : lift(rest[1], e, 1.6);
-    P.bounce = e > 0.3 ? Math.abs(Math.sin(t * 6 + k.phase)) * 0.04 * e * amp : 0;
-    P.mouth = e > 0.4 ? e * 0.8 : 0;
-    P.head = 0.35 - e * 0.15; P.yaw = null;
-    // natural weight shift from foot to foot, slow and out of phase between students
-    P.tilt = Math.sin(t * 0.35 + k.phase) * 0.035 * amp;
+    P.tilt = Math.sin(t * 0.35 + k.phase) * 0.035 * amp; // natural weight shift, out of phase between students
+    P.head = 0.35; P.yaw = null;
+    P.l = rest[0]; P.r = k.phone && e < 0.5 ? [-1.15, 0.12, -1.0] : rest[1];
+    if (e <= 0.12) return;
+    const s = Math.min(1, (e - 0.12) / 0.6), u = s * s * (3 - 2 * s);
+    if (this.hitSide && k.side !== this.hitSide) { // their player was hit: dismay
+      const g = gi % 3;
+      if (g === 0) { P.l = mix(P.l, [-0.75, 0.55, -2.25], u); P.r = mix(P.r, [-0.75, 0.55, -2.25], u); } // hands on head
+      else if (g === 1) P.r = mix(P.r, [-0.9, 0.55, -2.25], u); // facepalm
+      else { P.l = mix(P.l, [-0.3, 0.12, -0.5], u); P.r = mix(P.r, [-0.3, 0.12, -0.5], u); P.yaw = Math.sin(t * 6 + k.phase) * 0.3 * u; } // shake of the head
+      P.head = 0.35 + 0.3 * u; P.spine = 0.08 * u; P.mouth = 0.5 * u;
+      return;
+    }
+    // their player landed the hit: celebrate, each in their own way
+    const w = Math.sin(t * 9 + k.phase), g = gi % 4;
+    if (g === 0) { P.l = mix(P.l, [-2.75 + w * 0.15, 0.3, -0.25], u); P.r = mix(P.r, [-2.75 - w * 0.15, 0.3, -0.25], u); } // both arms up
+    else if (g === 1) P.r = mix(P.r, [-2.2 + w * 0.3, 0.25, -1.5 + w * 0.3], u); // fist pump
+    else if (g === 2) { const c = Math.abs(Math.sin(t * Math.PI * 3 + k.phase)); const cl = [-0.85, -0.445 + c * 0.1, -1.05]; P.l = mix(P.l, cl, u); P.r = mix(P.r, cl, u); P.clap = u > 0.8; } // quick claps
+    else P.r = mix(P.r, [-2.6, 0.5 + w * 0.35, -0.3], u); // wave overhead
+    P.bounce = Math.abs(Math.sin(t * 6 + k.phase)) * 0.04 * u * amp;
+    P.mouth = 0.8 * u; P.head = 0.35 - 0.2 * u;
   }
 
   apply(k, dt, t, amp) {
@@ -814,7 +836,7 @@ export class Audience {
     k.root.position.y = k.base + C.bounce;
     // head: follow the active pen within a comfortable range
     const tmp = this._tmp || (this._tmp = new THREE.Vector3());
-    let yaw = 0;
+    let yaw = P.yaw || 0;
     if (P.yaw == null) { tmp.copy(this.focus); k.root.worldToLocal(tmp); yaw = Math.max(-0.8, Math.min(0.8, Math.atan2(tmp.x, tmp.z))); }
     k.neck.rotation.set(C.head, k.neck.rotation.y + (yaw - k.neck.rotation.y) * Math.min(1, dt * 5), -C.tilt * 0.8 + Math.sin(t * 1.1 + k.phase) * 0.03 * amp);
     // blink every few seconds
