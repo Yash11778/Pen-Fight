@@ -9,12 +9,14 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 
 // Rigged human models (Microsoft Rocketbox, MIT licence; see src/assets/students/LICENSE-Rocketbox.txt).
 // They load in the background; until they arrive, or if they fail, the procedural students stay.
-// one-time recolour of the textures: Indian skin tones, dark hair and muted classroom shirts
+// one-time recolour of the textures: Indian skin tones, dark hair and modern shirt colours
 const VARIANTS = [
-  { skin: '#a8806a', hair: '#1b130e', shirt: '#4a6a8f' },
-  { skin: '#8a6450', hair: '#120d0a', shirt: '#8a4a48' },
-  { skin: '#987058', hair: '#22170f', shirt: '#4f7a62' },
-  { skin: '#b38c72', hair: '#1a120c', shirt: '#6a6a8a' },
+  { skin: '#a8806a', hair: '#1b130e', shirt: '#26262c' },
+  { skin: '#8a6450', hair: '#120d0a', shirt: '#c9a23a' },
+  { skin: '#987058', hair: '#22170f', shirt: '#2f7f86' },
+  { skin: '#b38c72', hair: '#1a120c', shirt: '#7a2a3a' },
+  { skin: '#9a7460', hair: '#160f0b', shirt: '#3a4f9a' },
+  { skin: '#a07a64', hair: '#1d140e', shirt: '#d8d2c6' },
 ];
 function hsv(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -64,11 +66,10 @@ function recolor(tex, v, size) {
 }
 
 import female1 from './assets/students/female_child_01.glb?url';
-import female2 from './assets/students/female_child_02.glb?url';
 import male1 from './assets/students/male_child_01.glb?url';
 import male2 from './assets/students/male_child_02.glb?url';
-const URLS = { female_child_01: female1, female_child_02: female2, male_child_01: male1, male_child_02: male2 };
-const MODELS = { girl: ['female_child_01', 'female_child_02'], boy: ['male_child_01', 'male_child_02'] };
+const URLS = { female_child_01: female1, male_child_01: male1, male_child_02: male2 };
+const MODELS = { girl: ['female_child_01'], boy: ['male_child_01', 'male_child_02'] };
 
 // crowding round each end of the bench, beside and behind the seats, so the far crowd is always in view
 const SPOTS = [
@@ -102,8 +103,9 @@ const HOODIES = ['#57616e', '#7b2e2e', '#2e4a3c', '#3c3f5c', '#a07a4a'];
 const DENIM = ['#33496b', '#2a3a55', '#455a78'];
 const SHOES = [['#f0eee8', '#c9c5bb'], ['#2a2a2a', '#ddd8cc'], ['#4a3526', '#2a1d15'], ['#d9dde3', '#5b6b85']];
 
-const BOY_OUTFITS = ['check', 'teeOvershirt', 'uniform', 'hoodie', 'stripe'];
-const GIRL_OUTFITS = ['kurti', 'uniformGirl', 'teeJeans', 'hoodie', 'kurti'];
+// modern casual wear: tees, hoodies, overshirts and jeans
+const BOY_OUTFITS = ['teeOvershirt', 'hoodie', 'stripe', 'check', 'hoodie'];
+const GIRL_OUTFITS = ['teeJeans', 'hoodie', 'teeJeans', 'hoodie', 'teeJeans'];
 const BOY_HAIR = ['crop', 'sidePart', 'fringe', 'crop'];
 const GIRL_HAIR = ['ponytail', 'braid', 'long', 'bun'];
 
@@ -607,7 +609,7 @@ export class Audience {
     this.sources = got;
     this.kids.forEach((k, i) => {
       const pool = MODELS[k.look.girl ? 'girl' : 'boy'].filter((n) => got[n]);
-      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], (i >> 2) % 2 + (k.look.girl ? 0 : 2))); }
+      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], ((i >> 1) + (k.look.girl ? 0 : 3)) % VARIANTS.length)); }
     });
     this.setShadows(this.detail === 'high' || (!this.low && this.detail !== 'low'));
   }

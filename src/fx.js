@@ -139,8 +139,8 @@ export class Classroom {
     this.setChalk(['Player 1', 'Player 2'], [0, 0]);
   }
 
-  setChalk(names, wins) {
-    const key = names.join('|') + wins.join('|');
+  setChalk(names, wins, records = null) {
+    const key = names.join('|') + wins.join('|') + JSON.stringify(records);
     if (key === this.chalkKey) return;
     this.chalkKey = key;
     const g = this.chalkCanvas.getContext('2d'), W = 1024, H = 432;
@@ -155,8 +155,14 @@ export class Classroom {
     g.fillStyle = '#ff9e9e'; g.fillText(names[0].slice(0, 12), W * 0.27, 210);
     g.fillStyle = '#9ec8ff'; g.fillText(names[1].slice(0, 12), W * 0.73, 210);
     g.fillStyle = '#f4f1e8'; g.fillText('vs', W / 2, 210);
+    if (records) { // saved history from both profiles
+      g.font = '34px "Comic Sans MS", "Chalkboard SE", cursive'; g.fillStyle = '#e8e2a8';
+      records.forEach((r, i) => g.fillText(`${r.wins} W · ${r.losses} L`, W * (i ? 0.73 : 0.27), 262));
+      g.fillStyle = '#f4f1e8';
+    }
     g.font = '64px "Comic Sans MS", "Chalkboard SE", cursive';
-    g.fillText(tally(wins[0]), W * 0.27, 310); g.fillText(tally(wins[1]), W * 0.73, 310);
+    const ty = records ? 335 : 310;
+    g.fillText(tally(wins[0]), W * 0.27, ty); g.fillText(tally(wins[1]), W * 0.73, ty);
     g.font = '30px "Comic Sans MS", cursive'; g.globalAlpha = 0.6;
     g.fillText('no flicking pens in class!!  — Mr. K', W / 2, 395);
     g.globalAlpha = 1;

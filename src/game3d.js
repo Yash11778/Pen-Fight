@@ -744,7 +744,7 @@ export class Game3D {
     if (this.phase === 'over' && !this.celebrated) {
       this.celebrated = true; this.sound('popper', 1); this.sound('cheer', 1);
       const w = this.match?.result?.winner;
-      if (w === 0 || w === 1) { this.audience.celebrate(w === 0 ? 1 : -1); this.wins[w]++; this.room.setChalk(this.names, this.wins); }
+      if (w === 0 || w === 1) { this.audience.celebrate(w === 0 ? 1 : -1); this.wins[w]++; this.room.setChalk(this.names, this.wins, this.records); }
       else this.react(1.4);
     } else if (this.phase !== 'over' && this.phase !== 'falling' && this.celebrated) { this.celebrated = false; this.audience.reset(); }
     if (this.audience.update(dt, this.time, this.camera.position, this.camera, this.homeMotion !== false)) this.sound('clap', 0.6);
@@ -832,10 +832,11 @@ export class Game3D {
   }
 
   /** Names shown on the blackboard; the tally resets when the players change. */
-  setPlayers(names) {
+  setPlayers(names, records = null) {
     if (names.join('|') !== this.names.join('|')) this.wins = [0, 0];
     this.names = names.slice();
-    this.room.setChalk(this.names, this.wins);
+    this.records = records; // both players' saved win/loss history, when both have profiles
+    this.room.setChalk(this.names, this.wins, this.records);
   }
 
   /** Sparks, crowd and slow motion for a pen-on-pen hit. */

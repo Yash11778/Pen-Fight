@@ -84,6 +84,7 @@ const ws=new WebSocketServer({server,path:'/play',maxPayload:4096});
 function snapshot(r){
   return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,shot:r.phase==='moving'?r.shot:undefined,
     picks:r.seats.map(s=>s.pick),names:r.seats.map(s=>s.displayName||s.profile?.username||null),avatars:r.seats.map(s=>s.character??s.profile?.avatar??null),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
+    records:r.seats.length===2&&r.seats.every(s=>s.profile)?r.seats.map(s=>({wins:s.profile.wins|0,losses:s.profile.losses|0})):null,
     resume:seal(r),result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
 function publish(r){
@@ -126,7 +127,7 @@ ws.on('connection',(socket,req)=>{
     if(!m || typeof m!=='object')return;
     if(m.type==='hello'){ // optional sign-in: attaches the player's profile to this connection
       let p=null;try{p=await profileFromToken(m.auth);}catch{}
-      socket.profile=p?{id:p._id,username:p.username,avatar:p.avatar}:null;
+      socket.profile=p?{id:p._id,username:p.username,avatar:p.avatar,wins:p.stats.wins,losses:p.stats.losses}:null;
       if(seat?.socket===socket){seat.profile=socket.profile;publish(room);}
       return;
     }
@@ -209,6 +210,7 @@ setInterval(()=>{
       r.final={board,result};dispose(r);
       if(!result.draw && result.winner!==undefined){
         const w=r.seats[result.winner]?.profile,l=r.seats[1-result.winner]?.profile;
+        if(w&&l&&w.id!==l.id){w.wins=(w.wins|0)+1;l.losses=(l.losses|0)+1;}
         if(w||l)recordOnline(w?.id,l?.id).catch(e=>console.error('stats error',e.message));
       }
     }

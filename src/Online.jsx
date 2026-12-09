@@ -45,7 +45,7 @@ export default function Online({game,leave,mode,identity}){
         latest.current=msg;
         if(msg.resume&&join.code)sessionStorage.setItem('resume-'+join.code,msg.resume); // lets the match survive a server restart
         notify(msg.connected.includes(false)?'Opponent disconnected. Waiting for them to reconnect.':'');
-        if(msg.board){const n=[0,1].map(i=>i===identity?'You':(msg.names?.[i]||'Opponent'));game.current.setPlayers(n);}
+        if(msg.board){const n=[0,1].map(i=>i===identity?'You':(msg.names?.[i]||'Opponent'));game.current.setPlayers(n,msg.records);}
         if(msg.phase==='over'&&latest.prevPhase!=='over')refreshProfile(); // pick up the new win/loss
         latest.prevPhase=msg.phase;if(msg.board)game.current.receiveBoard(msg,identity,shot=>send({type:'shot',...shot}));
         else if(game.current.phase!=='idle')game.current.toMenu();
