@@ -32,7 +32,6 @@ export class Classroom {
     this.buildFan();
     this.buildPosters();
     this.buildChalk();
-    this.buildBags();
     this.buildBenchProps();
   }
 
@@ -47,7 +46,7 @@ export class Classroom {
       side.addColorStop(0, 'rgba(0,0,0,1)'); side.addColorStop(0.25, 'rgba(0,0,0,0)'); side.addColorStop(0.75, 'rgba(0,0,0,0)'); side.addColorStop(1, 'rgba(0,0,0,1)');
       g.globalCompositeOperation = 'destination-out'; g.fillStyle = side; g.fillRect(0, 0, w, h);
     });
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.20, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
     this.shafts = [];
     for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 3.4), mat);

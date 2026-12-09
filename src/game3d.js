@@ -1,5 +1,7 @@
 // Pen Fight 3D controller: scene, seated cameras, turn sequence, aiming, sound.
 import * as THREE from 'three';
+import { School } from './school.js';
+import courtyard from './assets/courtyard.webp';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
@@ -7,6 +9,7 @@ import {
 } from './physics3d.js';
 import { buildPen } from './pens3d.js';
 import { Audience } from './audience.js';
+import { buildFurniture } from './furniture.js';
 import { Classroom, Sparks, Trail, AimPath, Spotlight } from './fx.js';
 import { makeBenchTexture, makeFloorTile } from './textures.js';
 
@@ -15,7 +18,7 @@ export const CAMERA = {
   fov: 46,
   seat: { radius: 0.92, height: 0.5, lookZ: -0.12, fitHalfWidth: 0.34, portraitElevation: 1.2, back: 0.5 },
   portraitFov: 64, // seat pose for Player 1 (+z); Player 2 is mirrored
-  introHold: 0.9, introGlide: 1.4, // seconds
+  introHold: 1.6, introGlide: 1.4, // seconds
   orbitTime: 1.0, orbitBulge: 0.38, orbitLift: 0.1,
   fallWatch: 1.9, // seconds to watch a falling pen before showing the winner
   pullbackRate: 1.4, pullbackMax: 1, // ease-back when pens leave the frame during a shot
@@ -55,12 +58,13 @@ export class Game3D {
     this.camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.01, 30);
     this.rig = { pos: new THREE.Vector3(0, 1.6, 0.4), target: new THREE.Vector3() };
     this.buildScene();
+    this.school=new School(this.scene);
     this.displayPens=new THREE.Group();
     this.scene.add(this.displayPens);
-    for(const [index,type] of ['fountain','ballpoint'].entries()){
+    for(const [index,type] of ['ballpoint','gel','roller','fountain','fineliner'].entries()){
       const pen=buildPen(type,PLAYER_COLORS[index]);
-      pen.rotation.y=index?-.38:.22;
-      pen.position.set(index?.035:-.016,PENS[type].radius,index?.025:-.032);
+      pen.userData.type=type;pen.userData.z=(index-2)*.038;pen.rotation.y=0;
+      pen.position.set(0,PENS[type].radius,(index-2)*.038);
       const shadow=new THREE.Mesh(new THREE.PlaneGeometry(.18,.033),new THREE.MeshBasicMaterial({map:this.blobTex,transparent:true,opacity:.55,depthWrite:false}));
       shadow.rotation.order='YXZ';shadow.rotation.set(-Math.PI/2,pen.rotation.y,0,'YXZ');
       shadow.position.set(pen.position.x,.0006,pen.position.z);
@@ -77,7 +81,10 @@ export class Game3D {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    this.clearMatch();
     window.removeEventListener('resize', this._onResize);
+    this.audio?.close();
+    this.scene.traverse(o=>{o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.forceLabel.remove();
@@ -209,7 +216,7 @@ export class Game3D {
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xeadfc6, roughness: 0.95 });
     const dadoMat = new THREE.MeshStandardMaterial({ color: 0x5f8f86, roughness: 0.8 });
     const walls = [
-      { p: [0, 0, -4], r: 0 }, { p: [0, 0, 4], r: Math.PI }, { p: [-4, 0, 0], r: Math.PI / 2 }, { p: [4, 0, 0], r: -Math.PI / 2 },
+      { p: [0, 0, -4], r: 0 }, { p: [-4, 0, 0], r: Math.PI / 2 }, { p: [4, 0, 0], r: -Math.PI / 2 },
     ];
     for (const w of walls) {
       const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat);
@@ -218,8 +225,10 @@ export class Game3D {
       dado.position.set(w.p[0] * 0.999, fy + 0.55, w.p[2] * 0.999); dado.rotation.y = w.r;
       scene.add(wall, dado);
     }
+    for(const x of [-2.5,2.5]) {const m=new THREE.Mesh(new THREE.BoxGeometry(3,3.4,.12),wallMat);m.position.set(x,fy+1.7,4);scene.add(m);}
     // blackboard is drawn by Classroom (names + tally)
-    const glow = new THREE.MeshBasicMaterial({ color: 0xfff1cf, fog: false });
+    const windowMap=new THREE.TextureLoader().load(courtyard);windowMap.colorSpace=THREE.SRGBColorSpace;
+    const glow = new THREE.MeshBasicMaterial({ map:windowMap,color:0xffefd8, fog: false });
     for (let i = 0; i < 3; i++) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.3), glow);
       win.position.set(-3.98, fy + 1.6, -2 + i * 2); win.rotation.y = Math.PI / 2; scene.add(win);
@@ -228,10 +237,25 @@ export class Game3D {
         bar.position.set(-3.97, fy + 1.6, -2 + i * 2 - 0.5 + k * 0.25); scene.add(bar);
       }
     }
-    const desk = new THREE.MeshStandardMaterial({ color: 0x7d4f2a, roughness: 0.8 });
-    for (const [x, z] of [[-1.8, -1.6], [1.8, -1.6], [-1.8, 1.6], [1.8, 1.6], [0, -2.7], [0, 2.7], [-1.8, 0], [1.8, 0]]) {
-      const d = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.5), desk);
-      d.position.set(x, -0.02, z); d.castShadow = true; scene.add(d);
+    this.furniture = buildFurniture(scene, fy, this.phone);
+    // window frames, sills and the door frame, so openings read as built into the wall
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3d5148, roughness: 0.6, metalness: 0.2 });
+    const sillMat = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, roughness: 0.8 });
+    const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); scene.add(m); return m; };
+    for (let i = 0; i < 3; i++) {
+      const wz = -2 + i * 2;
+      for (const dz of [-0.53, 0.53]) box(0.06, 1.42, 0.06, frameMat, -3.96, fy + 1.6, wz + dz);
+      for (const dy of [-0.68, 0.68]) box(0.06, 0.06, 1.12, frameMat, -3.96, fy + 1.6 + dy, wz);
+      box(0.06, 0.03, 1.0, frameMat, -3.97, fy + 1.6, wz); // transom bar
+      box(0.16, 0.035, 1.2, sillMat, -3.92, fy + 0.9, wz);
+    }
+    for (const dx of [-1.0, 1.0]) box(0.1, 2.2, 0.16, sillMat, dx, fy + 1.1, 3.96);
+    box(2.1, 0.1, 0.16, sillMat, 0, fy + 2.22, 3.96);
+    box(2.5, 1.2, 0.1, wallMat, 0, fy + 2.88, 4); // wall above the door
+    box(2.7, 0.04, 0.07, new THREE.MeshStandardMaterial({ color: 0x5a3b22, roughness: 0.8 }), 0, fy + 0.98, -3.94); // chalk tray
+    for (const w of walls) { // skirting where the wall meets the floor
+      const sk = new THREE.Mesh(new THREE.BoxGeometry(8, 0.08, 0.02), frameMat);
+      sk.position.set(w.p[0] * 0.995, fy + 0.04, w.p[2] * 0.995); sk.rotation.y = w.r; scene.add(sk);
     }
     this.audience = new Audience(scene, fy, this.phone);
     this.room = new Classroom(scene, fy, this.phone);
@@ -242,7 +266,7 @@ export class Game3D {
   /* ================= match flow ================= */
   async start(picks) {
     await initPhysics();
-    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); v.trail?.dispose(this.scene); }
+    this.clearMatch();
     this.match = createMatch(picks);
     this.penViews = this.match.pens.map((p) => this.makePenView(p));
     this.turn = 0;
@@ -339,10 +363,17 @@ export class Game3D {
     this.updateAimUI();
   }
 
+  clearMatch() {
+    for(const v of this.penViews||[]){this.scene.remove(v.group,v.blob,v.glow);v.trail?.dispose(this.scene);v.group.traverse(o=>o.geometry?.dispose());v.hit.material.dispose();for(const m of [v.blob,v.glow]){m.geometry.dispose();m.material.dispose();}}
+    this.penViews=[];
+    this.match?.events?.free();this.match?.world?.free();this.match=null;
+    this.predictWorld?.match.events.free();this.predictWorld?.match.world.free();this.predictWorld=null;this.prediction=null;
+  }
+
   toMenu() {
     this.board = null; this.seat = undefined; this.round = undefined; this.camAnim = null;
     this.cancelAim();
-    for (const v of this.penViews) { this.scene.remove(v.group, v.blob, v.glow); v.trail?.dispose(this.scene); }
+    this.clearMatch();
     this.penViews = [];
     this.match = null;
     this.phase = 'idle';
@@ -421,8 +452,14 @@ export class Game3D {
 
   updateCamera(dt) {
     const rig = this.rig, a = this.camAnim;
-    this.displayPens.visible=this.phase==='idle';
+    this.displayPens.visible=this.phase==='idle'&&this.school.mode==='pens';
+    if(this.displayPens.visible)for(const pen of this.displayPens.children){if(!pen.userData.type)continue;const selected=pen.userData.type===this.inspectedPen;pen.position.y=THREE.MathUtils.lerp(pen.position.y,PENS[pen.userData.type].radius+(selected?.025:0),Math.min(1,dt*5));pen.rotation.y=THREE.MathUtils.lerp(pen.rotation.y,selected?(this.inspectionAngle||0):0,Math.min(1,dt*5));}
+
+    this.school.group.visible=this.phase==='idle';
+    this.scene.fog.near=this.phase==='idle'?18:2.2;this.scene.fog.far=this.phase==='idle'?55:7.5;
     if (this.phase === 'idle') {
+      this.school.update(dt,rig,this.time,this.homeMotion);
+      this.camera.position.copy(rig.pos);this.camera.lookAt(rig.target);return;
       // slow overview orbit behind the menu
       const tall=this.camera.aspect<1;
       const drift=this.homeMotion?Math.sin(this.time*.18)*.012:0;
@@ -567,6 +604,10 @@ export class Game3D {
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       this.unlockAudio();
+      if(this.phase==='idle'&&this.school.mode==='pens'){
+        const hits=this.rayFromEvent(e).intersectObjects(this.displayPens.children,true);
+        for(const h of hits){let obj=h.object;while(obj.parent&&obj.parent!==this.displayPens)obj=obj.parent;if(obj.userData.type){this.inspectedPen=obj.userData.type;this.onInspect?.(obj.userData.type);this.sound('tap',.3);break;}}return;
+      }
       if ((this.board && !this.canShoot) || this.phase !== 'aim' || this.aim) return;
       const view = this.penViews[this.turn];
       const rc = this.rayFromEvent(e);
@@ -706,10 +747,12 @@ export class Game3D {
       if (w === 0 || w === 1) { this.audience.celebrate(w === 0 ? 1 : -1); this.wins[w]++; this.room.setChalk(this.names, this.wins); }
       else this.react(1.4);
     } else if (this.phase !== 'over' && this.phase !== 'falling' && this.celebrated) { this.celebrated = false; this.audience.reset(); }
-    if (this.audience.update(dt, this.time, this.camera.position)) this.sound('clap', 0.6);
+    if (this.audience.update(dt, this.time, this.camera.position, this.camera, this.homeMotion !== false)) this.sound('clap', 0.6);
     this.room.update(dt, this.time);
     this.sparks.update(sdt);
     if (!this.phone && (this.audience.excite > 0.02 || this.audience.mood !== 'watch')) this.renderer.shadowMap.needsUpdate = true;
+    if(this.audio && this.phase==='idle' && this.school.mode==='journey' && Math.floor(this.time*1.7)!==this.lastFootstep){this.lastFootstep=Math.floor(this.time*1.7);this.sound('tap',.08);}
+    if(this.ambientGain)this.ambientGain.gain.setTargetAtTime(this.muted?0:(this.volume??.7)*(this.phase==='idle'&&['home','journey'].includes(this.school.mode)?.012:.003),this.audio.currentTime,.2);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
     this.adaptQuality(dt);
@@ -717,6 +760,7 @@ export class Game3D {
 
   /** Drop render resolution on slow devices so frames stay smooth. */
   adaptQuality(dt) {
+    if(this.qualityAuto===false)return;
     const f = this.frameTimes;
     f.push(dt);
     if (f.length < 90) return;
@@ -775,6 +819,7 @@ export class Game3D {
       this.noise = this.audio.createBuffer(1, len, sr);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const air=this.audio.createBufferSource(),filter=this.audio.createBiquadFilter();air.buffer=this.noise;air.loop=true;filter.type='lowpass';filter.frequency.value=240;this.ambientGain=this.audio.createGain();this.ambientGain.gain.value=0;air.connect(filter);filter.connect(this.ambientGain);this.ambientGain.connect(this.audio.destination);air.start();
     } catch { this.audio = null; }
   }
 
@@ -847,6 +892,7 @@ export class Game3D {
   }
 
   sound(kind, vol) {
+    vol *= this.volume ?? .7;
     this.feel(kind, vol);
     const a = this.audio;
     if (!a || this.muted) return;

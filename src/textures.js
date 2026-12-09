@@ -75,6 +75,15 @@ export function makeBenchTexture(scale, w = 1000, h = 600) {
     g.lineWidth = 0.4 + r() * 1.8;
     g.stroke();
   }
+  // Subtle edge wear keeps the playable boundary readable in warm light.
+  const wear=g.createLinearGradient(0,0,0,h);
+  wear.addColorStop(0,'rgba(45,24,12,.24)');
+  wear.addColorStop(.035,'rgba(255,228,180,.12)');
+  wear.addColorStop(.12,'rgba(0,0,0,0)');
+  wear.addColorStop(.88,'rgba(0,0,0,0)');
+  wear.addColorStop(.965,'rgba(255,228,180,.12)');
+  wear.addColorStop(1,'rgba(45,24,12,.24)');
+  g.fillStyle=wear;g.fillRect(0,0,w,h);
   // knots
   for (let k = 0; k < 3; k++) {
     const kx = 80 + r() * (w - 160), ky = 40 + r() * (h - 80);

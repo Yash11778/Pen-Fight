@@ -14,7 +14,7 @@ const server=http.createServer(async(req,res)=>{
   try {
     if(!file) throw Error();
     const data=await readFile(new URL('./dist/'+file,import.meta.url));
-    res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');
+    res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.webp')?'image/webp':file.endsWith('.png')?'image/png':'text/html');
     res.end(data);
   } catch {res.writeHead(404).end();}
 });
@@ -31,7 +31,7 @@ function seal(r){
   if(r.phase==='moving')return undefined;
   if(r.sealedRevision===r.revision)return r.sealed; // only re-sign when the room actually changed
   const body={code:r.code,quick:r.quick,phase:r.phase,turn:r.turn,round:r.round,revision:r.revision,at:Date.now(),
-    seats:r.seats.map(s=>({o:s.ownerHash??hash(s.owner),t:s.tokenHash??hash(s.token),pick:s.pick,ready:s.ready,p:s.profile})),
+    seats:r.seats.map(s=>({o:s.ownerHash??hash(s.owner),t:s.tokenHash??hash(s.token),pick:s.pick,ready:s.ready,p:s.profile,n:s.displayName,c:s.character})),
     result:r.final?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
   const data=Buffer.from(JSON.stringify(body)).toString('base64url');
   r.sealedRevision=r.revision;
@@ -50,7 +50,7 @@ function unseal(blob,code,owner,token){
 }
 function restore(b){
   const r={code:b.code,quick:b.quick,phase:b.phase,turn:b.turn,round:b.round,revision:b.revision,lastLeft:Date.now(),
-    seats:b.seats.map(s=>({owner:null,token:null,ownerHash:s.o,tokenHash:s.t,pick:s.pick,ready:s.ready,profile:s.p||null}))};
+    seats:b.seats.map(s=>({owner:null,token:null,ownerHash:s.o,tokenHash:s.t,pick:s.pick,ready:s.ready,profile:s.p||null,displayName:s.n,character:s.c}))};
   if(b.phase==='over'){r.final={board:b.board,result:b.result};r.endedAt=Date.now();}
   else if(b.board){
     r.match=createMatch(r.seats.map(s=>s.pick));
@@ -83,7 +83,7 @@ function begin(r){
 const ws=new WebSocketServer({server,path:'/play',maxPayload:4096});
 function snapshot(r){
   return {stream:r.code,quick:r.quick,code:r.quick?undefined:r.code,phase:r.phase,turn:r.turn,revision:r.revision,round:r.round,shot:r.phase==='moving'?r.shot:undefined,
-    picks:r.seats.map(s=>s.pick),names:r.seats.map(s=>s.profile?.username||null),avatars:r.seats.map(s=>s.profile?.avatar??null),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
+    picks:r.seats.map(s=>s.pick),names:r.seats.map(s=>s.displayName||s.profile?.username||null),avatars:r.seats.map(s=>s.character??s.profile?.avatar??null),ready:r.seats.map(s=>s.ready),connected:r.seats.map(s=>!!s.socket),
     resume:seal(r),result:r.final?.result ?? r.match?.result,board:r.final?.board ?? r.match?.pens.map(p=>({t:p.body.translation(),q:p.body.rotation(),fallen:p.fallen}))};
 }
 function publish(r){
@@ -162,7 +162,7 @@ ws.on('connection',(socket,req)=>{
     if(m.type==='leave' || m.type==='cancel'){abandon();return socket.close();}
     if( m.revision!==r.revision)return;
     if(r.phase==='lobby' && m.type==='ready' && Object.hasOwn(PENS,m.pick)){
-      seat.pick=m.pick;seat.ready=true;
+      seat.pick=m.pick;seat.ready=true;seat.displayName=typeof m.name==='string'?m.name.trim().slice(0,16):seat.displayName;seat.character=Number.isInteger(m.character)&&m.character>=0&&m.character<4?m.character:seat.character;
       if(r.seats.length===2 && r.seats.every(s=>s.ready&&s.socket)){
         begin(r);
       }

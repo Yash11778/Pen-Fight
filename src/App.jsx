@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Online from './Online.jsx';
+import Journey from './Journey.jsx';
+import PenSelection from './PenSelection.jsx';
+import MatchIntro from './MatchIntro.jsx';
 import Confetti from './Confetti.jsx';
 import ProfilePanel, { Avatar } from './Profile.jsx';
 import { useProfile, recordLocal } from './profile.js';
@@ -7,49 +10,11 @@ import { useProfile, recordLocal } from './profile.js';
 import { PENS, PLAYER_COLORS, PLAYER_NAMES } from './physics3d.js';
 import { renderPenPreview } from './pens3d.js';
 
-const MAX_MASS = Math.max(...Object.values(PENS).map((p) => p.mass));
-const MIN_MASS = Math.min(...Object.values(PENS).map((p) => p.mass));
-// 0..1 bars derived from the real physics numbers
-const stats = (p) => ({
-  Weight: p.mass / MAX_MASS,
-  Speed: Math.sqrt(MIN_MASS / p.mass),
-  Punch: Math.sqrt(p.mass / MAX_MASS),
-});
-
-function Bars({ pen, color }) {
-  return (
-    <span className="bars">
-      {Object.entries(stats(pen)).map(([k, v]) => (
-        <span key={k} className="bar"><small>{k}</small><i><b style={{ width: `${Math.round(v * 100)}%`, background: color }} /></i></span>
-      ))}
-    </span>
-  );
-}
-
-function Picker({ player, value, onChange, name, onName, fallback }) {
-  return (
-    <div className="picker">
-      <div className="picker-title" style={{ color: PLAYER_COLORS[player] }}>
-        <span className="dot" style={{ background: PLAYER_COLORS[player] }} />
-        <input className="name-input" value={name} maxLength={16} placeholder={fallback || PLAYER_NAMES[player]}
-          aria-label={`${PLAYER_NAMES[player]} name`} onChange={(e) => onName(e.target.value)}
-          style={{ color: PLAYER_COLORS[player] }} />
-      </div>
-      {Object.values(PENS).map((p) => (
-        <button key={p.id} className={'pen-opt' + (value === p.id ? ' on' : '')}
-          style={value === p.id ? { borderColor: PLAYER_COLORS[player] } : null}
-          onClick={() => onChange(p.id)}>
-          <img className="preview" alt="" src={renderPenPreview(p.id, PLAYER_COLORS[player])} />
-          <span className="pen-name">{p.name}{value === p.id && <span className="check" style={{ background: PLAYER_COLORS[player] }}>✓</span>}</span>
-          <span className="pen-meta">{p.blurb}</span>
-          <Bars pen={p} color={PLAYER_COLORS[player]} />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export default function App() {
+  const [journey,setJourney]=useState(null);
+  const [characters,setCharacters]=useState(()=>JSON.parse(localStorage.penCharacters||'[0,1]'));
+  const [graphics,setGraphics]=useState(localStorage.penGraphics||'auto');
+  const [volume,setVolume]=useState(Number(localStorage.penVolume??.7));
   const [online,setOnline]=useState(new URL(location.href).searchParams.has('room')?'friends':sessionStorage.quickRoom?'quick':null);
   const [menu,setMenu]=useState('home'),[loaded,setLoaded]=useState(false);
   const [motion,setMotion]=useState(()=>localStorage.penMotion===undefined?!matchMedia('(prefers-reduced-motion: reduce)').matches:localStorage.penMotion==='on');
@@ -69,7 +34,7 @@ export default function App() {
   const profile = useProfile();
   const nameOf = (i) => names[i].trim() || (i === 0 && profile?.username) || PLAYER_NAMES[i];
   // a signed-in player starts with their favourite pen
-  useEffect(() => { if (profile?.pen) setPicks((pk) => [profile.pen, pk[1]]); }, [profile?.username]);
+  useEffect(() => { if (profile?.pen) setPicks((pk) => [profile.pen, pk[1]]); }, [profile?.username, profile?.pen]);
 
   useEffect(() => {
     let disposed=false;
@@ -81,7 +46,7 @@ export default function App() {
     });
     return ()=>{disposed=true;gameRef.current?.destroy();};
   }, []);
-  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;gameRef.current.haptics=haptics;}},[loaded,muted,motion,haptics]);
+  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;gameRef.current.haptics=haptics;gameRef.current.volume=volume;const g=gameRef.current;g.qualityAuto=graphics==='auto';g.audience?.setDetail(graphics);g.renderer.setPixelRatio(Math.min(devicePixelRatio,{low:1,medium:1.25,high:2,auto:g.maxDpr}[graphics]));}},[loaded,muted,motion,haptics,volume,graphics]);
   // every button gets a soft tick + tiny buzz
   useEffect(()=>{
     const onDown=(e)=>{
@@ -98,13 +63,16 @@ export default function App() {
   useEffect(()=>{if(!online&&state.phase==='over'&&state.result&&!state.result.draw)recordLocal(state.result.winner===0);},[state.phase]);
   const start = () => { gameRef.current.setPlayers([nameOf(0), nameOf(1)]); gameRef.current.start(picks); };
   const toggleMute = () => {localStorage.penMuted=muted?'off':'on';setMuted(!muted);};
-  const home=()=>{setOnline(null);setMenu('home');};
+  const home=()=>{setJourney(null);setOnline(null);setMenu('home');if(gameRef.current){gameRef.current.toMenu();gameRef.current.school.mode='home';}};
+  const enter=(mode)=>{if(!loaded)return;setJourney(mode);};
   const { phase, turn, result } = state;
   const playing = phase === 'aim' || phase === 'moving';
 
   return (
     <div className="app">
       <div ref={hostRef} className="host" />
+      {journey && loaded && <Journey game={gameRef} local={journey==='local'} motion={motion} names={names.map((n,i)=>n||(i===0?profile?.username||'':''))} setName={setName} back={home} complete={chars=>{setCharacters(chars);const mode=journey;setJourney(null);if(mode==='local')setMenu('local');else setOnline(mode);}}/>}
+      {!online && phase==='intro' && <MatchIntro names={[nameOf(0),nameOf(1)]} characters={characters} pens={picks.map(p=>PENS[p].name)}/>}
 
       {phase !== 'idle' && (
         <button className="mute" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
@@ -112,19 +80,19 @@ export default function App() {
         </button>
       )}
 
-      {online && loaded && <Online game={gameRef} mode={online} leave={home} />}
+      {online && loaded && <Online game={gameRef} mode={online} leave={home} identity={{name:nameOf(0),character:characters[0]}} />}
       {online && !loaded && <button className="home-menu" onClick={home}>Loading bench… · Home</button>}
-      {!online && phase==='idle' && menu==='profile' && <ProfilePanel onBack={home} />}
-      {!online && phase==='idle' && menu!=='local' && menu!=='profile' && <main className="home-menu">
-        <h1>{menu==='home'?'Pen Fight':menu==='play'?'Play':'Settings'}</h1>
-        {menu==='home'?<><p>Knock the other pen off the bench.</p>
+      {!online && !journey && phase==='idle' && menu==='profile' && <ProfilePanel onBack={home} />}
+      {!online && !journey && phase==='idle' && menu!=='local' && menu!=='profile' && <main className="home-menu">
+        <small className="school-label">AFTER THE LAST BELL</small><h1>{menu==='home'?'Pen Fight':menu==='play'?'Play':'Settings'}</h1>
+        {menu==='home'?<><p>One bench. Two pens. Your move.</p>
         <button className="profile-chip" onClick={()=>setMenu('profile')}>
           {profile?<><Avatar name={profile.username} color={profile.avatar} size={30}/><span><b>{profile.username}</b><small>{profile.stats.wins} wins · Profile & leaderboard</small></span></>
-          :<><Avatar name="?" color={7} size={30}/><span><b>Playing as guest</b><small>Create a profile to save your stats</small></span></>}
+          :<><Avatar name="?" color={7} size={30}/><span><b>Profile</b><small>Playing as guest · Save your stats</small></span></>}
         </button>
-        <button className="hero-action" onClick={()=>setMenu('play')}>Play</button><button onClick={()=>setOnline('friends')}>Friends</button><button onClick={()=>setMenu('settings')}>Settings</button></>:
-        menu==='play'?<><button className="hero-action" onClick={()=>setOnline('quick')}>Quick Match</button><button onClick={()=>setMenu('local')}>Local Two-Player</button></>:
-        <><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
+        <button className="hero-action" onClick={()=>setMenu('play')}>Play</button><button onClick={()=>enter('friends')}>Friends</button><button onClick={()=>setMenu('settings')}>Settings</button></>:
+        menu==='play'?<><button className="hero-action" onClick={()=>enter('quick')}>Quick Match</button><button onClick={()=>enter('local')}>Local Two-Player</button></>:
+        <><label>Volume <input aria-label="Volume" type="range" min="0" max="1" step=".05" value={volume} onChange={e=>{setVolume(+e.target.value);localStorage.penVolume=e.target.value;}}/></label><label>Graphics <select aria-label="Graphics" value={graphics} onChange={e=>{setGraphics(e.target.value);localStorage.penGraphics=e.target.value;}}>{['auto','low','medium','high'].map(v=><option key={v}>{v}</option>)}</select></label><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
         {menu!=='home' && <button className="back" onClick={home}>Home</button>}
       </main>}
       {!online && playing && (
@@ -146,19 +114,8 @@ export default function App() {
         </div>
       )}
 
-      {!online && phase === 'idle' && menu==='local' && (
-        <div className="overlay">
-          <div className="card select">
-            <h1>Pen Fight</h1>
-            <p className="sub">Knock the other pen off the bench.</p>
-            <div className="pickers">
-              <Picker player={0} fallback={profile?.username} name={names[0]} onName={(v) => setName(0, v)} value={picks[0]} onChange={(v) => setPicks([v, picks[1]])} />
-              <Picker player={1} name={names[1]} onName={(v) => setName(1, v)} value={picks[1]} onChange={(v) => setPicks([picks[0], v])} />
-            </div>
-            <button className="primary" disabled={!loaded} onClick={start}>Start match</button>
-            <button className="link" onClick={home}>Home</button>
-          </div>
-        </div>
+      {!online && !journey && phase === 'idle' && menu==='local' && (
+        <PenSelection game={gameRef} names={[nameOf(0),nameOf(1)]} picks={picks} setPicks={setPicks} start={start} back={home}/>
       )}
 
       {!online && phase === 'over' && result && (

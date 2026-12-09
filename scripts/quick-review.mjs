@@ -1,0 +1,8 @@
+import {chromium,expect} from '@playwright/test';
+const browser=await chromium.launch({channel:'chrome'});const pages=[];const errors=[];
+for(let i=0;i<3;i++){const context=await browser.newContext();const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto('http://localhost:3033');await p.waitForFunction(()=>window.__penFight);pages.push(p);}
+async function enter(p,quick){if(quick){await p.getByRole('button',{name:'Play',exact:true}).click();await p.getByRole('button',{name:'Quick Match',exact:true}).click();}else await p.getByRole('button',{name:'Friends',exact:true}).click();await p.getByRole('button',{name:'Skip intro →'}).click();await p.getByRole('button',{name:'Confirm character'}).click();await p.getByRole('button',{name:/Continue to/}).click();}
+await enter(pages[2],false);await pages[2].getByRole('button',{name:'Create room'}).click();await pages[2].getByRole('heading',{name:/Room code/}).waitFor();
+await enter(pages[0],true);await expect(pages[0].getByText('Finding an opponent…')).toBeVisible();await pages[0].getByRole('button',{name:'Cancel',exact:true}).click();await expect(pages[0].getByRole('button',{name:'Play',exact:true})).toBeVisible();
+await enter(pages[0],true);await enter(pages[1],true);for(const p of pages.slice(0,2)){await p.getByRole('button',{name:'Ready',exact:true}).click();}for(const p of pages.slice(0,2))await p.waitForFunction(()=>window.__penFight.phase==='aim');await expect(pages[2].getByRole('heading',{name:/Room code/})).toBeVisible();
+console.log({passed:['queue waiting','cancel','pair two browsers','private lobby excluded'],errors});await browser.close();

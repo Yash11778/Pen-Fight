@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { renderPenPreview } from './pens3d.js';
+import portraits from './assets/students.webp';
 import { PENS } from './physics3d.js';
 import { AVATAR_COLORS, useProfile, signIn, signOut, updateProfile, leaderboard } from './profile.js';
 
 export function Avatar({ name, color, size = 44 }) {
   return (
-    <span className="avatar" style={{ background: AVATAR_COLORS[color] || AVATAR_COLORS[0], width: size, height: size, fontSize: size * 0.45 }}>
-      {(name || '?').slice(0, 1).toUpperCase()}
+    <span className="avatar" style={{ backgroundImage:`url(${portraits})`,backgroundSize:'200% 200%',backgroundPosition:`${(color%4)%2*100}% ${Math.floor((color%4)/2)*100}%`, width: size, height: size, fontSize: size * 0.45 }}>
+
     </span>
   );
 }
@@ -32,10 +34,10 @@ function SignIn() {
       <label>4-digit PIN<input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
         type="password" inputMode="numeric" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} pattern="\d{4}" required /></label>
       {mode === 'create' && (
-        <div className="swatches" role="radiogroup" aria-label="Avatar colour">
-          {AVATAR_COLORS.map((c, i) => (
-            <button type="button" key={c} role="radio" aria-checked={avatar === i} aria-label={'Colour ' + (i + 1)}
-              className={avatar === i ? 'on' : ''} style={{ background: c }} onClick={() => setAvatar(i)} />
+        <div className="swatches" role="radiogroup" aria-label="Student avatar">
+          {AVATAR_COLORS.slice(0,4).map((c, i) => (
+            <button type="button" key={c} role="radio" aria-checked={avatar === i} aria-label={'Character ' + (i + 1)}
+              className={avatar === i ? 'on' : ''} style={{backgroundImage:`url(${portraits})`,backgroundSize:'200% 200%',backgroundPosition:`${i%2*100}% ${Math.floor(i/2)*100}%`}} onClick={() => setAvatar(i)} />
           ))}
         </div>
       )}
@@ -70,7 +72,12 @@ export default function ProfilePanel({ onBack }) {
   const p = useProfile();
   const [tab, setTab] = useState('me');
   const [error, setError] = useState('');
-  const change = (fields) => updateProfile(fields).catch((e) => setError(e.message));
+  const [saving, setSaving] = useState(false);
+  const change = async (fields) => {
+    if(saving)return;
+    setSaving(true);setError('');
+    try {await updateProfile(fields);} catch(e){setError(e.message);} finally{setSaving(false);}
+  };
   const s = p?.stats;
   const rate = s && s.played ? Math.round((s.wins / s.played) * 100) : 0;
   return (
@@ -81,7 +88,7 @@ export default function ProfilePanel({ onBack }) {
           <button role="tab" aria-selected={tab === 'board'} onClick={() => setTab('board')}>Leaderboard</button>
         </div>
         {tab === 'board' ? <Leaderboard me={p} /> : !p ? <SignIn /> : (
-          <div className="me">
+          <div className="me"><p className="profile-kicker">YOUR PLAYER CARD</p>
             <div className="who-row">
               <Avatar name={p.username} color={p.avatar} size={64} />
               <div><h2>{p.username}</h2><small>Playing since {new Date(p.createdAt).toLocaleDateString()}</small></div>
@@ -94,11 +101,11 @@ export default function ProfilePanel({ onBack }) {
               <span><b>{s.streak}</b>Current streak</span>
               <span><b>{s.local.played}</b>Local games</span>
             </div>
-            <label className="row">Colour
+            <fieldset disabled={saving} className="profile-edit"><legend>Make it yours</legend><label className="row">Colour
               <span className="swatches">
-                {AVATAR_COLORS.map((c, i) => (
-                  <button key={c} aria-label={'Colour ' + (i + 1)} aria-pressed={p.avatar === i} className={p.avatar === i ? 'on' : ''}
-                    style={{ background: c }} onClick={() => change({ avatar: i })} />
+                {AVATAR_COLORS.slice(0,4).map((c, i) => (
+                  <button key={c} aria-label={'Character ' + (i + 1)} aria-pressed={p.avatar === i} className={p.avatar === i ? 'on' : ''}
+                    style={{backgroundImage:`url(${portraits})`,backgroundSize:'200% 200%',backgroundPosition:`${i%2*100}% ${Math.floor(i/2)*100}%`}} onClick={() => change({ avatar: i })} />
                 ))}
               </span>
             </label>
@@ -107,6 +114,13 @@ export default function ProfilePanel({ onBack }) {
                 {Object.values(PENS).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             </label>
+            <div className="signature-pen">
+              <img alt={PENS[p.pen].name} src={renderPenPreview(p.pen,AVATAR_COLORS[p.avatar])}/>
+              <strong>{PENS[p.pen].name}</strong>
+              <p className="good">+ {PENS[p.pen].strength}</p>
+              <p className="caution">− {PENS[p.pen].weakness}</p>
+            </div></fieldset>
+            <p role="status" className="fine">{saving?'Saving your player card…':'Your favourite pen is selected automatically.'}</p>
             {error && <p className="error">{error}</p>}
             <button className="link" onClick={signOut}>Log out</button>
           </div>

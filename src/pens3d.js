@@ -114,6 +114,16 @@ export function buildPen(type, playerColor) {
     seg(g, -hl + 0.042, -hl + 0.045, r + 0.0009, r + 0.0009, M.chrome());
     clip(g, spec, M.chrome());
     seg(g, -hl + 0.046, -hl + 0.052, r + 0.0002, r + 0.0002, band(playerColor));
+  } else if (type === 'roller' || type === 'fineliner') {
+    const shell=band(type==='roller'?0xb76c45:0x6bbbaa);
+    seg(g,-hl+.008,hl-.026,r,r,shell,type==='fineliner'?8:24);
+    capEnd(g,-hl+.008,r,shell);
+    seg(g,-hl+.005,-hl+.031,r*1.08,r*1.08,shell);
+    seg(g,hl-.026,hl-.012,r*.95,r*.65,M.rubber());
+    seg(g,hl-.012,hl,r*.65,.0006,type==='roller'?M.chrome():M.black());
+    seg(g,-hl+.033,-hl+.038,r*1.02,r*1.02,band(playerColor));
+    clip(g,spec,M.chrome());
+    for(let i=0;i<5;i++)seg(g,hl-.028-i*.002,hl-.027-i*.002,r*1.02,r*1.02,M.rubber(),16);
   } else {
     // gold nib (flattened cone with a slit), black section, brushed steel barrel and cap
     const nib = lathe(g, [[hl - 0.022, 0], [hl - 0.022, r * 0.62], [hl - 0.008, r * 0.42], [hl, 0.0003], [hl, 0]], M.gold());

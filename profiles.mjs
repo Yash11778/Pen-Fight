@@ -4,7 +4,7 @@ import {randomBytes,scrypt as scryptCb,createHash,timingSafeEqual} from 'node:cr
 import {promisify} from 'node:util';
 const scrypt=promisify(scryptCb);
 
-const AVATARS=8, PENS=['ballpoint','gel','fountain'];
+const AVATARS=8, PENS=['ballpoint','gel','fountain','roller','fineliner'];
 const NAME=/^[A-Za-z0-9_]{3,16}$/, PIN=/^\d{4}$/;
 const MAX_SESSIONS=10, LOCK_AFTER=5, LOCK_MS=10*60*1000;
 const sha=v=>createHash('sha256').update(v).digest('hex');

@@ -54,3 +54,57 @@ logins lock for 10 minutes after 5 wrong PINs.
 Profiles are stored in MongoDB when `MONGODB_URI` is set (Render → Environment). Without it the
 server keeps profiles in memory, which is only suitable for local development.
 `node scripts/profile-check.mjs [baseURL]` plays a signed-in online match and checks the stats.
+
+## Local school-journey review (December 2026)
+
+The menu now opens onto a connected 3D school exterior. Play or Friends starts a skippable ten-second spline camera journey into the existing classroom, followed by four portrait character choices, saved display names and pen selection. Local players select independently. Online players confirm their own name, portrait and pen in their room before Ready. Invite refreshes go directly to the room. Cinematics do not advance authoritative server turns.
+
+The pen inspection bench uses the actual five existing models, including Copper Roller and Mint Fineliner; tap a model or its button and use Rotate pen. The fifth pen is retained rather than removing an existing choice. Settings save sound, volume, motion, vibration and Auto/Low/Medium/High rendering resolution. Portraits and the courtyard reference are compressed WebP assets generated with the built-in image generator; the school architecture and camera travel are real geometry, with the courtyard image used as a distant backdrop and window view.
+
+Production preview:
+
+```sh
+npm ci
+npm run build
+PORT=3033 npm start
+```
+
+Open http://localhost:3033. For hot reload, keep that backend running and use:
+
+```sh
+PEN_DEV_BACKEND=http://127.0.0.1:3033 npm run dev -- --port 5173
+```
+
+`PEN_DEV_BACKEND` affects only Vite's development proxy. Production continues using same-origin secure WebSockets. Without `MONGODB_URI`, registered profiles are in-memory and disappear when the backend restarts; guest names/characters/preferences persist in browser storage.
+
+Review evidence and limitations: [review/RESULTS.md](review/RESULTS.md). UI checks require an installed Chrome browser:
+
+```sh
+node scripts/journey-review.mjs
+node scripts/experience-check.mjs
+node scripts/quick-review.mjs
+node scripts/touch-review.mjs
+node scripts/pen-check.mjs
+node scripts/phone-fps.mjs http://127.0.0.1:3033 4
+```
+
+Repeat the real-protocol capacity test only on a dedicated test server (it uses the real Quick Match queue):
+
+```sh
+LOAD_SECONDS=600 LOAD_MATCHES=25 npm run load -- http://127.0.0.1:3033
+```
+
+Optionally set `SERVER_PID` to the local Node server PID to include CPU/RSS sampling in the load report. No changes in this review were committed, pushed or deployed.
+
+## Classroom audience models
+
+The watching students use four rigged child avatars from the
+[Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox)
+(MIT licence, copy in `src/assets/students/LICENSE-Rocketbox.txt`). The original FBX files and
+2048px TGA textures were converted with `node scripts/convert-rocketbox.mjs <download-dir>` into
+~2 MB GLB files (1024px JPEG colour + normal maps, specular maps dropped).
+
+At load time `src/audience.js` recolours each model's textures once (skin tone, hair, shirt) to give
+eight variants, and drives the spine, head and arm bones from a hidden procedural rig, so the existing
+cheer, gasp, groan and clap reactions apply. If the models fail to load, the procedural students
+remain. Background desks are instanced complete desk-and-bench units (`src/furniture.js`).

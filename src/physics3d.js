@@ -1,6 +1,6 @@
 // Pen Fight 3D physics (Rapier). Units: metres, kilograms, seconds.
 // Tabletop surface is the plane y = 0. Player 1 sits at +z, Player 2 at -z.
-import RAPIER from '@dimforge/rapier3d-compat';
+let RAPIER;
 
 export const SETTINGS = {
   bench: { w: 0.55, d: 1.2, thick: 0.035, edgeRadius: 0.005, floorY: -0.76 },
@@ -32,14 +32,25 @@ export const SETTINGS = {
 export const PENS = {
   ballpoint: { id: 'ballpoint', name: 'Clear Ballpoint', blurb: 'Light & quick', weight: 'Light', length: 0.148, radius: 0.0052, mass: 0.006 },
   gel: { id: 'gel', name: 'Black Gel', blurb: 'Balanced, rubber grip', weight: 'Medium', length: 0.152, radius: 0.0062, mass: 0.010 },
+  roller: { id:'roller', name:'Copper Roller', blurb:'Compact counter-attacker', weight:'Medium', length:.132, radius:.006, mass:.014 },
+  fineliner: { id:'fineliner', name:'Mint Fineliner', blurb:'Long reach, light touch', weight:'Light', length:.168, radius:.0048, mass:.008 },
   fountain: { id: 'fountain', name: 'Metal Fountain', blurb: 'Heavy hitter', weight: 'Heavy', length: 0.140, radius: 0.0068, mass: 0.022 },
 };
+
+const tradeoffs = {
+  ballpoint: ['Fast repositioning with a gentle flick', 'Light body is easier to push off'],
+  gel: ['Middle-weight all-rounder', 'Less reach than the fineliner, less impact than metal'],
+  fountain: ['High momentum and resistance to light hits', 'Slow repositioning and a short body'],
+  roller: ['Compact body offers a smaller target', 'Short reach makes glancing hits harder'],
+  fineliner: ['Long barrel gives more reach for contact', 'Long exposed ends are vulnerable to spin'],
+};
+for (const [id, pen] of Object.entries(PENS)) [pen.strength, pen.weakness] = tradeoffs[id];
 
 export const PLAYER_COLORS = ['#ff4d4d', '#2f7dff'];
 export const PLAYER_NAMES = ['Player 1', 'Player 2'];
 
 let ready = null;
-export const initPhysics = () => (ready ||= RAPIER.init());
+export const initPhysics = () => (ready ||= import('@dimforge/rapier3d-compat').then(async module=>{RAPIER=module.default;await RAPIER.init();}));
 
 // capsule axis is local Y in Rapier; rotate it onto local X (pen length axis)
 const Y_TO_X = { x: 0, y: 0, z: -Math.SQRT1_2, w: Math.SQRT1_2 };
