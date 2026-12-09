@@ -98,7 +98,7 @@ Optionally set `SERVER_PID` to the local Node server PID to include CPU/RSS samp
 
 ## Classroom audience models
 
-The watching students use three rigged child avatars (in modern tees, hoodies and jeans) from the
+The watching students use two rigged child avatars (in modern tees, hoodies and jeans) from the
 [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox)
 (MIT licence, copy in `src/assets/students/LICENSE-Rocketbox.txt`). The original FBX files and
 2048px TGA textures were converted with `node scripts/convert-rocketbox.mjs <download-dir>` into

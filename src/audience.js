@@ -11,12 +11,12 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 // They load in the background; until they arrive, or if they fail, the procedural students stay.
 // one-time recolour of the textures: Indian skin tones, dark hair and modern shirt colours
 const VARIANTS = [
-  { skin: '#a8806a', hair: '#1b130e', shirt: '#26262c' },
-  { skin: '#8a6450', hair: '#120d0a', shirt: '#c9a23a' },
-  { skin: '#987058', hair: '#22170f', shirt: '#2f7f86' },
-  { skin: '#b38c72', hair: '#1a120c', shirt: '#7a2a3a' },
-  { skin: '#9a7460', hair: '#160f0b', shirt: '#3a4f9a' },
-  { skin: '#a07a64', hair: '#1d140e', shirt: '#d8d2c6' },
+  { skin: '#b98560', hair: '#0e0a08', shirt: '#26262c' },
+  { skin: '#a87452', hair: '#0b0806', shirt: '#c9a23a' },
+  { skin: '#a8744f', hair: '#100b08', shirt: '#2f7f86' },
+  { skin: '#b8845e', hair: '#0d0907', shirt: '#7a2a3a' },
+  { skin: '#9e6c4c', hair: '#0c0806', shirt: '#3a4f9a' },
+  { skin: '#a26f4c', hair: '#0f0a07', shirt: '#d8d2c6' },
 ];
 function hsv(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -67,9 +67,8 @@ function recolor(tex, v, size) {
 
 import female1 from './assets/students/female_child_01.glb?url';
 import male1 from './assets/students/male_child_01.glb?url';
-import male2 from './assets/students/male_child_02.glb?url';
-const URLS = { female_child_01: female1, male_child_01: male1, male_child_02: male2 };
-const MODELS = { girl: ['female_child_01'], boy: ['male_child_01', 'male_child_02'] };
+const URLS = { female_child_01: female1, male_child_01: male1 };
+const MODELS = { girl: ['female_child_01'], boy: ['male_child_01'] };
 
 // crowding round each end of the bench, beside and behind the seats, so the far crowd is always in view
 const SPOTS = [
@@ -527,7 +526,7 @@ export class Audience {
     const hk = `${FACE_SHAPES.indexOf(look.shape)}|${look.hairStyle}`;
     if (!this.hairGeos.has(hk)) this.hairGeos.set(hk, hairGeometry(look.shape, this.low ? 28 : 48, look.hairStyle));
     const hairMap = paintHair(look.hair, look.seed); this.disposables.push(hairMap);
-    const hairMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: hairMap, roughness: 0.55 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: hairMap, roughness: 0.85 });
     this.disposables.push(hairMat);
     casters.push(add(neck, this.hairGeos.get(hk), hairMat, 0, headY, 0.005));
     const hs = look.hairStyle;
@@ -662,7 +661,34 @@ export class Audience {
     [k.spine.rotation, k.neck.rotation].forEach((r, i) => r.copy(saved[i]));
     const all = [...deltas.map((d) => d.b), ...arms.flatMap((x) => [x.up, x.fore])];
     k.model = { m, deltas, arms, rest: all.map((b) => [b, b.quaternion.clone()]) };
+    if (k.look.girl) this.addPlait(k, bone('Head'));
     if (k.phone) arms.find((x) => x.a.s > 0)?.hand.add(k.phone) && k.phone.scale.setScalar(1 / (s * k.root.scale.x));
+  }
+
+  /** a long black plait down the back, tied to the head bone so it follows every nod */
+  addPlait(k, head) {
+    if (!head) return;
+    if (!this.plaitGeo) {
+      const parts = [];
+      for (let j = 0; j < 9; j++) { // a chain of slightly squashed beads reads as a braid
+        const r = 0.03 - j * 0.0018, g = new THREE.SphereGeometry(r, 10, 8);
+        g.scale(1, 1.35, 0.85); g.rotateZ(j % 2 ? 0.35 : -0.35);
+        g.translate(0, -0.02 - j * 0.036, -0.004 * j);
+        parts.push(g);
+      }
+      const tie = new THREE.TorusGeometry(0.016, 0.006, 6, 12); tie.rotateX(Math.PI / 2); tie.translate(0, -0.33, -0.034); parts.push(tie);
+      const crown = new THREE.SphereGeometry(0.05, 12, 10); crown.scale(1, 0.8, 0.7); crown.translate(0, 0.03, 0.01); parts.push(crown);
+      this.plaitGeo = mergeGeometries(parts.map((g) => g.toNonIndexed ? g.toNonIndexed() : g));
+      parts.forEach((g) => g.dispose());
+      this.plaitMat = new THREE.MeshStandardMaterial({ color: 0x0d0907, roughness: 0.85 });
+      this.disposables.push(this.plaitGeo, this.plaitMat);
+    }
+    k.root.updateMatrixWorld(true);
+    const p = head.getWorldPosition(new THREE.Vector3()); k.root.worldToLocal(p);
+    const g = new THREE.Mesh(this.plaitGeo, this.plaitMat);
+    g.position.set(p.x, p.y + 0.05, p.z - 0.07);
+    k.root.add(g); head.attach(g);
+    g.castShadow = true; k.casters.push(g);
   }
 
   driveModel(k) {
