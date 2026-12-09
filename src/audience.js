@@ -752,9 +752,15 @@ export class Audience {
       P.l = [-0.75, 0.55, -2.25]; P.r = [-0.75, 0.55, -2.25]; P.head = 0.2; P.mouth = 0.8; P.spine = -0.05;
       return;
     }
-    const raise = e * 2.4, wave = e > 0.1 ? Math.sin(t * 7 + k.phase) * 0.3 * e : 0;
-    P.l = e > 0.15 ? [-0.25 * e, rest[0][1] + raise + wave, -0.4 * e - 0.15] : rest[0];
-    P.r = k.phone && e < 0.5 ? [-1.15, 0.12, -1.0] : e > 0.15 ? [-0.25 * e, rest[1][1] + raise - wave, -0.4 * e - 0.15] : rest[1];
+    // a hit lifts the arms forward and up: a bent-elbow fist pump for small hits, both arms overhead for big ones
+    const lift = (r, e, w) => {
+      if (e <= 0.15) return r;
+      const s = Math.min(1, (e - 0.15) / 0.75), u = s * s * (3 - 2 * s), pump = Math.sin(t * 8 + k.phase + w) * 0.18 * u;
+      return [r[0] + (-2.75 - r[0]) * u + pump, r[1] + (0.3 - r[1]) * u, r[2] + (-0.25 - r[2]) * u - Math.sin(Math.PI * u) * 1.5 + pump];
+    };
+    const one = k.fan < 0.8 && e < 0.8; // quieter students lift just one hand for a small hit
+    P.l = lift(rest[0], one ? 0 : e, 0);
+    P.r = k.phone && e < 0.5 ? [-1.15, 0.12, -1.0] : lift(rest[1], e, 1.6);
     P.bounce = e > 0.3 ? Math.abs(Math.sin(t * 6 + k.phase)) * 0.04 * e * amp : 0;
     P.mouth = e > 0.4 ? e * 0.8 : 0;
     P.head = 0.35 - e * 0.15; P.yaw = null;
