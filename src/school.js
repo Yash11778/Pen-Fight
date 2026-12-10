@@ -24,7 +24,7 @@ function grassTex() {
       g.fillRect(r() * w, r() * h, 1.2, 2 + r() * 4);
     }
   });
-  t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(10, 5);
+  t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(12, 10);
   return t;
 }
 /** red brick pavers laid in a herringbone-ish running bond */
@@ -116,7 +116,7 @@ export class School {
           gl_FragColor = vec4(c, 1.0); }`,
     });
     this.disposables.push(skyMat);
-    const sky = (this.sky = new T.Mesh(new T.SphereGeometry(24, 24, 16), skyMat)); sky.renderOrder = -1; G.add(sky);
+    const sky = (this.sky = new T.Mesh(new T.SphereGeometry(70, 24, 16), skyMat)); sky.renderOrder = -1; G.add(sky);
     // soft clouds drifting slowly
     const cloudMat = new T.MeshBasicMaterial({ color: 0xfff6ea, transparent: true, opacity: 0.85, fog: false, depthWrite: false });
     this.disposables.push(cloudMat);
@@ -130,7 +130,7 @@ export class School {
     G.add(new T.HemisphereLight(0xcfe2ff, 0x7a6a40, 0.55));
 
     // --- ground: mown lawn, brick path with a kerb, and the old photo backdrop far behind the roof
-    const lawn = new T.Mesh(new T.PlaneGeometry(60, 30), std({ map: grassTex() })); lawn.rotation.x = -Math.PI / 2; lawn.position.set(0, GROUND - 0.05, 22); lawn.receiveShadow = true; G.add(lawn);
+    const lawn = new T.Mesh(new T.PlaneGeometry(56, 46), std({ map: grassTex() })); lawn.rotation.x = -Math.PI / 2; lawn.position.set(0, GROUND - 0.05, 13); lawn.receiveShadow = true; G.add(lawn);
     const path = new T.Mesh(new T.PlaneGeometry(2.6, 20), std({ map: brickTex(), roughness: 0.9 })); path.rotation.x = -Math.PI / 2; path.position.set(0, GROUND - 0.005, 19); G.add(path);
     box(-1.36, GROUND - 0.01, 19, 0.12, 0.1, 20, stone); box(1.36, GROUND - 0.01, 19, 0.12, 0.1, 20, stone);
     box(0, GROUND - 0.02, 10.1, 4.6, 0.12, 1.4, stone); // front landing
@@ -211,18 +211,20 @@ export class School {
     // --- trees: leafy neem-like canopies and two coconut palms
     this.trees = [];
     const bark = std({ color: 0x69513a, roughness: 1 }), leaf = std({ color: 0x8fb070, roughness: 1 });
-    for (const [x, z, s] of [[-7, 15, 1], [7, 14, 1.05], [-5, 22, 0.9], [6, 24, 1], [-11, 12, 1.2], [11.5, 11.5, 1.15], [-13, 20, 1.1], [13, 21, 1], [-8, 4, 1.5], [8.5, 3.5, 1.6], [-14, 6, 1.4], [14, 7, 1.3], [0, -6, 1.8]]) {
+    this.treeSpots = [[-6.5, 26, 1], [6.5, 27, 1.05], [-5, 22, 0.9], [6, 24, 1], [-8, 4, 1.5], [8.5, 3.5, 1.6], [-14, 6, 1.4], [14, 7, 1.3], [0, -6, 1.8]];
+    const plantTree = ([x, z, s]) => {
       const trunk = new T.Mesh(new T.CylinderGeometry(0.12 * s, 0.2 * s, 3.5 * s, 8), bark); trunk.position.set(x, GROUND + 1.75 * s, z); G.add(trunk);
       const canopy = new T.Group(); canopy.position.set(x, GROUND + 3.8 * s, z); canopy.scale.setScalar(s); G.add(canopy); this.trees.push(canopy);
       const leaves = new T.InstancedMesh(new T.IcosahedronGeometry(0.28, 1), leaf, 220), dummy = new T.Object3D();
       for (let i = 0; i < 220; i++) { const a = i * 2.39996, r = 1.9 * Math.sqrt((i + 0.5) / 220); dummy.position.set(Math.cos(a) * r, Math.sin(i * 7.13) * 0.8 + Math.sqrt(Math.max(0, 4 - r * r)) * 0.5, Math.sin(a) * r); dummy.scale.set(1.5, 1, 1.3); dummy.rotation.set(i, i * 0.3, i * 0.7); dummy.updateMatrix(); leaves.setMatrixAt(i, dummy.matrix); leaves.setColorAt(i, new T.Color().setHSL(0.24 + (i % 5) * 0.012, 0.42, 0.24 + (i % 7) * 0.03)); }
       canopy.add(leaves);
-    }
+    };
+    this.treeSpots.forEach(plantTree);
     const frond = new T.BufferGeometry(); // a long drooping leaf: a curved, tapering strip
     { const pts = [], idx = []; for (let i = 0; i <= 8; i++) { const u = i / 8, w = 0.22 * Math.sin(Math.PI * Math.min(1, u * 1.2)) + 0.02, y = -u * u * 1.1; pts.push(-w, y, u * 2.2, w, y, u * 2.2); if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
       frond.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); frond.setIndex(idx); frond.computeVertexNormals(); }
     const palmLeaf = std({ color: 0x4f7a2a, side: T.DoubleSide });
-    for (const [x, z] of [[-9.5, 17.5], [9.8, 18.5]]) {
+    for (const [x, z] of [[-7.8, 19.8], [8, 20.5]]) {
       const palm = new T.Group(); palm.position.set(x, GROUND, z); G.add(palm);
       for (let i = 0; i < 7; i++) { const seg = new T.Mesh(new T.CylinderGeometry(0.13 - i * 0.008, 0.15 - i * 0.008, 0.85, 8), bark); seg.position.set(Math.sin(i * 0.35) * 0.25 * Math.sign(x), 0.42 + i * 0.8, 0); seg.rotation.z = -Math.sign(x) * 0.05; palm.add(seg); }
       const crown = new T.Group(); crown.position.set(Math.sin(2.4) * 0.25 * Math.sign(x), 5.7, 0); palm.add(crown); this.trees.push(crown);
@@ -231,12 +233,106 @@ export class School {
       crown.add(fronds);
     }
 
+
+    // ===== the wider campus =====
+    // two classroom wings reach forward on either side, making a U around the courtyard
+    const wingFace = [], wingFrames = [], wingShades = [];
+    for (const sx of [-1, 1]) {
+      const x0 = sx * 13.75; // wing centre; inner face at x = ±10.5
+      box(x0, 1.7, 15, 6.5, 5, 12, cream); // two storeys
+      box(x0, 4.3, 15, 6.9, 0.2, 12.4, red); // cornice
+      box(x0, 4.7, 15, 6.7, 0.12, 12.2, red);
+      box(x0, -0.5, 15, 6.6, 0.55, 12.1, stone);
+      box(x0, 1.55, 15, 6.6, 0.26, 12.1, red); // floor band
+      for (let z = 10.6; z < 20.5; z += 1.6) for (const y of [0.35, 2.7]) {
+        wingFace.push([sx * 10.47, y, z, sx * Math.PI / 2]); wingFrames.push([sx * 10.48, y, z, sx * Math.PI / 2]);
+        if (y > 2) wingShades.push([sx * 10.3, 3.45, z, sx * Math.PI / 2, 1, 1, -0.25]);
+      }
+      // front gable end with the wing's name
+      box(x0, 1.7, 21.05, 6.5, 5, 0.12, cream);
+      const sign = new T.Mesh(new T.PlaneGeometry(3.2, 0.5), std({ map: canvas(512, 80, (g, w, h) => { g.fillStyle = '#1f3b5c'; g.fillRect(0, 0, w, h); g.fillStyle = '#f6e7b8'; g.font = 'bold 44px Georgia, serif'; g.textAlign = 'center'; g.fillText(sx < 0 ? 'SCIENCE BLOCK' : 'LIBRARY & ARTS', w / 2, 56); }), roughness: 0.6 }));
+      sign.position.set(x0, 3.6, 21.12); G.add(sign);
+      for (const dx of [-1.8, 1.8]) for (const y of [0.35, 2.55]) { wingFace.push([x0 + dx, y, 21.13, 0]); wingFrames.push([x0 + dx, y, 21.12, 0]); }
+    }
+    many(new T.BoxGeometry(1.1, 1.2, 0.03), glass, wingFace);
+    many(new T.BoxGeometry(1.26, 1.36, 0.03), frameMat, wingFrames);
+    many(new T.BoxGeometry(1.5, 0.06, 0.55), white, wingShades);
+    // a water tank on the main roof, as on most Indian schools
+    const tank = new T.Mesh(new T.CylinderGeometry(0.7, 0.7, 1.1, 16), std({ color: 0x2f2f33, roughness: 0.6 })); tank.position.set(6.5, 6.75, 7.8); G.add(tank);
+    box(6.5, 6.15, 7.8, 1.7, 0.12, 1.7, stone);
+
+    // the boundary wall, with a grand gate on the front road
+    const wallMat = std({ color: 0xffffff, map: plasterTex('#e2c9a0') });
+    const W = 26, FRONT = 34;
+    box(-(W + 3.2) / 2 - 0.2, 0.2, FRONT, W - 3.2, 1.9, 0.35, wallMat).position.x = -(3.2 + (W - 3.2) / 2);
+    box(0, 0.2, FRONT, W - 3.2, 1.9, 0.35, wallMat).position.x = 3.2 + (W - 3.2) / 2;
+    box(-W, 0.2, 13, 0.35, 1.9, 42, wallMat); box(W, 0.2, 13, 0.35, 1.9, 42, wallMat);
+    box(0, 0.2, -8, 2 * W, 1.9, 0.35, wallMat);
+    const coping = []; for (let x = -W; x <= W; x += 2.6) if (Math.abs(x) > 3.4) coping.push([x, 1.3, FRONT]);
+    for (let z = -8; z <= FRONT; z += 2.6) coping.push([-W, 1.3, z], [W, 1.3, z]);
+    many(new T.BoxGeometry(0.5, 0.35, 0.5), red, coping);
+    for (const sx of [-1, 1]) { box(sx * 2.9, 1.4, FRONT, 0.9, 4.3, 0.9, red); box(sx * 2.9, 3.65, FRONT, 1.15, 0.25, 1.15, white); }
+    const gateArch = new T.Mesh(new T.TorusGeometry(2.9, 0.16, 8, 32, Math.PI), red); gateArch.position.set(0, 3.5, FRONT); G.add(gateArch);
+    const gateSign = new T.Mesh(new T.PlaneGeometry(4.2, 0.75), std({ map: boardTex(), roughness: 0.6 })); gateSign.position.set(0, 4.4, FRONT + 0.2); G.add(gateSign);
+    // open iron gates swung inward
+    for (const sx of [-1, 1]) {
+      const gate = new T.Group(); gate.position.set(sx * 2.45, GROUND, FRONT - 0.1); gate.rotation.y = sx * 1.25; G.add(gate);
+      for (let i = 0; i < 11; i++) box(-sx * (0.12 + i * 0.2), 1.05, 0, 0.04, 2.1, 0.04, lampMat, gate);
+      box(-sx * 1.12, 2.05, 0, 2.2, 0.08, 0.06, lampMat, gate); box(-sx * 1.12, 0.15, 0, 2.2, 0.08, 0.06, lampMat, gate);
+    }
+    // the drive from the gate to the courtyard
+    const drive = new T.Mesh(new T.PlaneGeometry(3.4, 14), std({ map: brickTex(), roughness: 0.9 })); drive.rotation.x = -Math.PI / 2; drive.position.set(0, GROUND - 0.004, 27.5); G.add(drive);
+    // the road and footpath outside the gate
+    const road = new T.Mesh(new T.PlaneGeometry(80, 7), std({ color: 0x4a4a4e, roughness: 1 })); road.rotation.x = -Math.PI / 2; road.position.set(0, GROUND - 0.03, FRONT + 5); G.add(road);
+    box(0, GROUND, FRONT + 1.2, 80, 0.12, 1.6, stone);
+    const dashes = []; for (let x = -38; x < 40; x += 3) dashes.push([x, GROUND - 0.02, FRONT + 5]);
+    many(new T.BoxGeometry(1.4, 0.01, 0.12), white, dashes);
+
+    // basketball court on the right lawn
+    const court = new T.Mesh(new T.PlaneGeometry(7, 11), std({ map: canvas(256, 400, (g, w, h) => {
+      g.fillStyle = '#b5553f'; g.fillRect(0, 0, w, h); g.fillStyle = '#3d7d5c'; g.fillRect(14, 14, w - 28, h - 28);
+      g.strokeStyle = '#f4efe4'; g.lineWidth = 4; g.strokeRect(14, 14, w - 28, h - 28); g.beginPath(); g.moveTo(14, h / 2); g.lineTo(w - 14, h / 2); g.stroke();
+      g.beginPath(); g.arc(w / 2, h / 2, 34, 0, Math.PI * 2); g.stroke();
+      for (const y of [14, h - 14]) { g.strokeRect(w / 2 - 38, y === 14 ? 14 : h - 14 - 90, 76, 90); g.beginPath(); g.arc(w / 2, y, 100, y === 14 ? 0 : Math.PI, y === 14 ? Math.PI : Math.PI * 2); g.stroke(); }
+    }), roughness: 0.9 }));
+    court.rotation.x = -Math.PI / 2; court.position.set(16, GROUND - 0.01, 27); G.add(court);
+    for (const z of [21.8, 32.2]) {
+      const sz = z < 27 ? 1 : -1;
+      box(16, GROUND + 1.5, z - sz * 0.3, 0.1, 3, 0.1, lampMat);
+      box(16, GROUND + 2.9, z, 1.2, 0.75, 0.05, white);
+      const hoop = new T.Mesh(new T.TorusGeometry(0.22, 0.02, 6, 16), std({ color: 0xe0562b })); hoop.rotation.x = Math.PI / 2; hoop.position.set(16, GROUND + 2.65, z + sz * 0.3); G.add(hoop);
+    }
+    // playground on the left lawn: sandpit, swings and a slide
+    const sand = new T.Mesh(new T.CircleGeometry(4, 24), std({ color: 0xd8c08a })); sand.rotation.x = -Math.PI / 2; sand.position.set(-16, GROUND - 0.01, 27); G.add(sand);
+    const metal = std({ color: 0x2c6fb5, metalness: 0.3, roughness: 0.5 }), yellow = std({ color: 0xf2c230, roughness: 0.6 });
+    for (const sx of [-1, 1]) { const leg = box(-16 + sx * 1.6, GROUND + 1.1, 25.5, 0.08, 2.4, 0.08, metal); leg.rotation.z = sx * 0.15; }
+    box(-16, GROUND + 2.25, 25.5, 3.6, 0.1, 0.1, metal);
+    this.swings = [];
+    for (const x of [-16.7, -15.3]) {
+      const sw = new T.Group(); sw.position.set(x, GROUND + 2.2, 25.5); G.add(sw); this.swings.push(sw);
+      box(-0.22, -0.8, 0, 0.02, 1.6, 0.02, lampMat, sw); box(0.22, -0.8, 0, 0.02, 1.6, 0.02, lampMat, sw); box(0, -1.6, 0, 0.55, 0.05, 0.22, yellow, sw);
+    }
+    box(-14.6, GROUND + 0.9, 28.8, 0.9, 1.8, 0.9, metal); // slide tower
+    const slide = box(-14.6, GROUND + 0.8, 30.4, 0.6, 0.06, 2.6, yellow); slide.rotation.x = 0.6;
+    // a bicycle stand under a shade by the left wing
+    box(-8.2, GROUND + 1.25, 22, 4, 0.08, 1.6, std({ color: 0x4a7a8c, roughness: 0.5 }));
+    for (const x of [-10, -6.4]) box(x, GROUND + 0.6, 22, 0.08, 1.25, 0.08, lampMat);
+    const wheels = [], frames2 = [];
+    for (let i = 0; i < 5; i++) { const x = -9.6 + i * 0.75; wheels.push([x, GROUND + 0.32, 21.6, Math.PI / 2], [x, GROUND + 0.32, 22.5, Math.PI / 2]); frames2.push([x, GROUND + 0.5, 22.05]); }
+    many(new T.TorusGeometry(0.3, 0.025, 6, 18), lampMat, wheels);
+    many(new T.BoxGeometry(0.04, 0.05, 0.9), std({ color: 0xc0392b, roughness: 0.5 }), frames2, (i) => new T.Color([0xc0392b, 0x2e86de, 0x27ae60, 0x8e44ad, 0xf39c12][i]));
+    // rows of trees along the boundary wall
+    const rowTrees = [];
+    for (let z = -4; z <= 30; z += 5) rowTrees.push([-W + 1.8, z, 1 + ((z * 7) % 3) * 0.1], [W - 1.8, z + 2, 1.05 + ((z * 5) % 3) * 0.1]);
+    for (let x = -22; x <= 22; x += 6) if (Math.abs(x) > 6) rowTrees.push([x, FRONT - 2, 0.9 + ((x * 3) % 3) * 0.1]);
+    rowTrees.forEach(plantTree);
+
     // a few birds wheeling slowly over the roof
     const birdGeo = new T.BufferGeometry(); birdGeo.setAttribute('position', new T.Float32BufferAttribute([-0.25, 0.06, 0, 0, 0, 0.05, 0, 0, -0.05, 0.25, 0.06, 0, 0, 0, -0.05, 0, 0, 0.05], 3)); birdGeo.computeVertexNormals();
     const birdMat = new T.MeshBasicMaterial({ color: 0x2c2a2a, side: T.DoubleSide, fog: false }); this.disposables.push(birdMat);
     this.birds = new T.InstancedMesh(birdGeo, birdMat, 6); G.add(this.birds);
 
-    const points = [[3, 3.2, 23], [1.5, 2.3, 17], [0, 1.3, 11], [0, 1.05, 8], [0, 1.05, 5], [0.7, 1.05, 3.6], [0.8, 1, 2.5], [0.85, 0.95, 1.6]];
+    const points = [[3.2, 6.2, 48], [1.6, 3.6, 39], [0.6, 2.4, 33], [0.4, 2.1, 27], [0, 1.6, 18], [0, 1.3, 11], [0, 1.05, 8], [0, 1.05, 5], [0.7, 1.05, 3.6], [0.8, 1, 2.5], [0.85, 0.95, 1.6]];
     this.path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p))); this.mode = 'home';
     this._d = new T.Object3D();
   }
@@ -262,7 +358,7 @@ export class School {
       this.birds.instanceMatrix.needsUpdate = true;
       this.clouds.position.x = Math.sin(time * 0.02) * 3;
     }
-    if (this.mode === 'home') { rig.pos.set(3 + (motion ? Math.sin(time * 0.12) * 0.25 : 0), 2.8, 22); rig.target.set(0, 2.1, 8); }
+    if (this.mode === 'home') { rig.pos.set(3.2 + (motion ? Math.sin(time * 0.12) * 0.3 : 0), 6.2, 48); rig.target.set(0, 1.6, 15); }
     else if (this.mode === 'journey') {
       this.elapsed += dt; const t = Math.min(1, this.elapsed / 10), u = t * t * (3 - 2 * t);
       rig.pos.copy(this.path.getPoint(u)); rig.target.copy(this.path.getPoint(Math.min(1, u + 0.045))); if (t > 0.97) rig.target.lerp(new T.Vector3(0, 0.6, 0), (t - 0.97) / 0.03);

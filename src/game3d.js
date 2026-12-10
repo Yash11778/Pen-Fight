@@ -456,7 +456,8 @@ export class Game3D {
     if(this.displayPens.visible)for(const pen of this.displayPens.children){if(!pen.userData.type)continue;const selected=pen.userData.type===this.inspectedPen;pen.position.y=THREE.MathUtils.lerp(pen.position.y,PENS[pen.userData.type].radius+(selected?.025:0),Math.min(1,dt*5));pen.rotation.y=THREE.MathUtils.lerp(pen.rotation.y,selected?(this.inspectionAngle||0):0,Math.min(1,dt*5));}
 
     this.school.group.visible=this.phase==='idle';
-    this.scene.fog.near=this.phase==='idle'?18:2.2;this.scene.fog.far=this.phase==='idle'?55:7.5;
+    this.scene.fog.near=this.phase==='idle'?40:2.2;this.scene.fog.far=this.phase==='idle'?110:7.5;
+    { const far=this.phase==='idle'?95:30; if(this.camera.far!==far){this.camera.far=far;this.camera.updateProjectionMatrix();} } // the campus needs a longer view
     if (this.phase === 'idle') {
       this.school.update(dt,rig,this.time,this.homeMotion);
       this.camera.position.copy(rig.pos);this.camera.lookAt(rig.target);return;
