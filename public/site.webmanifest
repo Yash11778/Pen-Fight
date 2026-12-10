@@ -1,0 +1,11 @@
+{
+  "name": "Pen Fight",
+  "short_name": "Pen Fight",
+  "description": "Flick your pen and knock your rival off the school bench. A free 3D pen battle game you can play with a friend on one device or online.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1f2a24",
+  "theme_color": "#2f4a3a",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
