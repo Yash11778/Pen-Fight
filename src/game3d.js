@@ -1,6 +1,7 @@
 // Pen Fight 3D controller: scene, seated cameras, turn sequence, aiming, sound.
 import * as THREE from 'three';
 import { School } from './school.js';
+import { Music } from './music.js';
 import courtyard from './assets/courtyard.webp';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -83,7 +84,7 @@ export class Game3D {
     cancelAnimationFrame(this.raf);
     this.clearMatch();
     window.removeEventListener('resize', this._onResize);
-    this.audio?.close();
+    this.music?.dispose(); this.audio?.close();
     this.scene.traverse(o=>{o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -753,6 +754,8 @@ export class Game3D {
     this.sparks.update(sdt);
     if (!this.phone && (this.audience.excite > 0.02 || this.audience.mood !== 'watch')) this.renderer.shadowMap.needsUpdate = true;
     if(this.audio && this.phase==='idle' && this.school.mode==='journey' && Math.floor(this.time*1.7)!==this.lastFootstep){this.lastFootstep=Math.floor(this.time*1.7);this.sound('tap',.08);}
+    // background music: fuller on the menus, quiet under a match, with birds while outdoors
+    if(this.music){const home=this.phase==='idle',out=home&&['home','journey'].includes(this.school.mode);this.music.set(this.muted||this.musicOn===false?0:(this.volume??.7)*(home?.55:.22),out);}
     if(this.ambientGain)this.ambientGain.gain.setTargetAtTime(this.muted?0:(this.volume??.7)*(this.phase==='idle'&&['home','journey'].includes(this.school.mode)?.012:.003),this.audio.currentTime,.2);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
@@ -821,6 +824,7 @@ export class Game3D {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       const air=this.audio.createBufferSource(),filter=this.audio.createBiquadFilter();air.buffer=this.noise;air.loop=true;filter.type='lowpass';filter.frequency.value=240;this.ambientGain=this.audio.createGain();this.ambientGain.gain.value=0;air.connect(filter);filter.connect(this.ambientGain);this.ambientGain.connect(this.audio.destination);air.start();
+      this.music = new Music(this.audio);
     } catch { this.audio = null; }
   }
 

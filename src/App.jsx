@@ -24,6 +24,7 @@ export default function App() {
   const [picks, setPicks] = useState(['ballpoint', 'gel']);
   const [muted, setMuted] = useState(localStorage.penMuted==='on');
   const [haptics, setHaptics] = useState(localStorage.penHaptics!=='off');
+  const [music, setMusic] = useState(localStorage.penMusic!=='off');
   const [shots, setShots] = useState(0);
   const [names, setNames] = useState(() => JSON.parse(localStorage.getItem('penFightNames') || '["",""]'));
   const setName = (i, v) => {
@@ -46,7 +47,7 @@ export default function App() {
     });
     return ()=>{disposed=true;gameRef.current?.destroy();};
   }, []);
-  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;gameRef.current.haptics=haptics;gameRef.current.volume=volume;const g=gameRef.current;g.qualityAuto=graphics==='auto';g.audience?.setDetail(graphics);g.renderer.setPixelRatio(Math.min(devicePixelRatio,{low:1,medium:1.25,high:2,auto:g.maxDpr}[graphics]));}},[loaded,muted,motion,haptics,volume,graphics]);
+  useEffect(()=>{if(loaded){gameRef.current.muted=muted;gameRef.current.homeMotion=motion;gameRef.current.haptics=haptics;gameRef.current.volume=volume;gameRef.current.musicOn=music;const g=gameRef.current;g.qualityAuto=graphics==='auto';g.audience?.setDetail(graphics);g.renderer.setPixelRatio(Math.min(devicePixelRatio,{low:1,medium:1.25,high:2,auto:g.maxDpr}[graphics]));}},[loaded,muted,motion,haptics,volume,graphics,music]);
   // every button gets a soft tick + tiny buzz
   useEffect(()=>{
     const onDown=(e)=>{
@@ -92,7 +93,7 @@ export default function App() {
         </button>
         <button className="hero-action" onClick={()=>setMenu('play')}>Play</button><button onClick={()=>enter('friends')}>Friends</button><button onClick={()=>setMenu('settings')}>Settings</button></>:
         menu==='play'?<><button className="hero-action" onClick={()=>enter('quick')}>Quick Match</button><button onClick={()=>enter('local')}>Local Two-Player</button></>:
-        <><label>Volume <input aria-label="Volume" type="range" min="0" max="1" step=".05" value={volume} onChange={e=>{setVolume(+e.target.value);localStorage.penVolume=e.target.value;}}/></label><label>Graphics <select aria-label="Graphics" value={graphics} onChange={e=>{setGraphics(e.target.value);localStorage.penGraphics=e.target.value;}}>{['auto','low','medium','high'].map(v=><option key={v}>{v}</option>)}</select></label><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
+        <><label>Volume <input aria-label="Volume" type="range" min="0" max="1" step=".05" value={volume} onChange={e=>{setVolume(+e.target.value);localStorage.penVolume=e.target.value;}}/></label><label>Graphics <select aria-label="Graphics" value={graphics} onChange={e=>{setGraphics(e.target.value);localStorage.penGraphics=e.target.value;}}>{['auto','low','medium','high'].map(v=><option key={v}>{v}</option>)}</select></label><button aria-pressed={!muted} onClick={toggleMute}>Sound · {muted?'Off':'On'}</button><button aria-pressed={music} onClick={()=>{localStorage.penMusic=music?'off':'on';setMusic(!music);}}>Music · {music?'On':'Off'}</button><button aria-pressed={haptics} onClick={()=>{localStorage.penHaptics=haptics?'off':'on';setHaptics(!haptics);}}>Vibration · {haptics?'On':'Off'}</button><button aria-pressed={motion} onClick={()=>{localStorage.penMotion=motion?'off':'on';setMotion(!motion);}}>Camera drift · {motion?'On':'Off'}</button></>}
         {menu!=='home' && <button className="back" onClick={home}>Home</button>}
       </main>}
       {!online && playing && (
