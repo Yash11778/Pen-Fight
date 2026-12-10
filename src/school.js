@@ -60,15 +60,34 @@ function glassTex() {
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.moveTo(0, h * 0.2); g.lineTo(w * 0.5, 0); g.lineTo(w * 0.7, 0); g.lineTo(0, h * 0.35); g.fill();
   });
 }
-/** the school's name board, with its Sanskrit motto */
-function boardTex() {
+/** a banyan-tree crest: a gold roundel with a spreading canopy and hanging roots */
+function crest(g, cx, cy, r) {
+  g.save(); g.translate(cx, cy);
+  g.fillStyle = '#d9b45a'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#5c1a24'; g.beginPath(); g.arc(0, 0, r * 0.84, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#d9b45a';
+  for (const [x, y, k] of [[0, -0.28, 0.34], [-0.3, -0.12, 0.26], [0.3, -0.12, 0.26], [-0.16, -0.36, 0.22], [0.16, -0.36, 0.22]]) { g.beginPath(); g.arc(x * r, y * r, k * r, 0, Math.PI * 2); g.fill(); }
+  g.fillRect(-0.06 * r, -0.1 * r, 0.12 * r, 0.55 * r);
+  g.lineWidth = r * 0.03; g.strokeStyle = '#d9b45a';
+  for (const x of [-0.42, -0.26, 0.26, 0.42]) { g.beginPath(); g.moveTo(x * r, 0.02 * r); g.lineTo(x * r, 0.42 * r); g.stroke(); }
+  g.fillRect(-0.5 * r, 0.44 * r, r, 0.06 * r);
+  g.restore();
+}
+/** the school's name board: maroon and gold, crests either side, the Sanskrit motto beneath */
+function boardTex(short = false) {
   return canvas(1024, 192, (g, w, h) => {
-    g.fillStyle = '#1f3b5c'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#d9b45a'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
-    g.fillStyle = '#f6e7b8'; g.textAlign = 'center';
-    g.font = 'bold 60px Georgia, "Times New Roman", serif'; g.fillText('PEN FIGHT PUBLIC SCHOOL', w / 2, 98);
-    g.fillStyle = '#d9b45a'; g.font = '34px "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Devanagari", sans-serif';
-    g.fillText('विद्या ददाति विनयम्  ·  Estd. 1998', w / 2, 152);
+    const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#6e2230'); l.addColorStop(1, '#4a1520');
+    g.fillStyle = l; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d9b45a'; g.lineWidth = 6; g.strokeRect(9, 9, w - 18, h - 18); g.lineWidth = 2; g.strokeRect(20, 20, w - 40, h - 40);
+    crest(g, 100, h / 2, 64); crest(g, w - 100, h / 2, 64);
+    g.fillStyle = '#f3dfa2'; g.textAlign = 'center';
+    let size = short ? 64 : 58; const font = () => `600 ${size}px "Didot", "Bodoni 72", Georgia, serif`;
+    g.font = font(); while (g.measureText('THE BANYAN CREST ACADEMY').width > 640 && size > 20) { size -= 2; g.font = font(); }
+    g.fillText('THE BANYAN CREST ACADEMY', w / 2, short ? 116 : 96);
+    if (!short) {
+      g.fillStyle = '#d9b45a'; g.font = '30px "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Devanagari", sans-serif';
+      g.fillText('विद्या ददाति विनयम्   ·   Est. 1962', w / 2, 150);
+    }
   });
 }
 /** the national flag, drawn once; the cloth waves in update() */
@@ -250,7 +269,7 @@ export class School {
       }
       // front gable end with the wing's name
       box(x0, 1.7, 21.05, 6.5, 5, 0.12, cream);
-      const sign = new T.Mesh(new T.PlaneGeometry(3.2, 0.5), std({ map: canvas(512, 80, (g, w, h) => { g.fillStyle = '#1f3b5c'; g.fillRect(0, 0, w, h); g.fillStyle = '#f6e7b8'; g.font = 'bold 44px Georgia, serif'; g.textAlign = 'center'; g.fillText(sx < 0 ? 'SCIENCE BLOCK' : 'LIBRARY & ARTS', w / 2, 56); }), roughness: 0.6 }));
+      const sign = new T.Mesh(new T.PlaneGeometry(3.2, 0.5), std({ map: canvas(512, 80, (g, w, h) => { g.fillStyle = '#5c1a24'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d9b45a'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#f3dfa2'; g.font = 'italic 600 40px "Didot", Georgia, serif'; g.textAlign = 'center'; g.fillText(sx < 0 ? 'Raman Science Wing' : 'Tagore Library & Arts', w / 2, 56); }), roughness: 0.6 }));
       sign.position.set(x0, 3.6, 21.12); G.add(sign);
       for (const dx of [-1.8, 1.8]) for (const y of [0.35, 2.55]) { wingFace.push([x0 + dx, y, 21.13, 0]); wingFrames.push([x0 + dx, y, 21.12, 0]); }
     }
@@ -273,7 +292,7 @@ export class School {
     many(new T.BoxGeometry(0.5, 0.35, 0.5), red, coping);
     for (const sx of [-1, 1]) { box(sx * 2.9, 1.4, FRONT, 0.9, 4.3, 0.9, red); box(sx * 2.9, 3.65, FRONT, 1.15, 0.25, 1.15, white); }
     const gateArch = new T.Mesh(new T.TorusGeometry(2.9, 0.16, 8, 32, Math.PI), red); gateArch.position.set(0, 3.5, FRONT); G.add(gateArch);
-    const gateSign = new T.Mesh(new T.PlaneGeometry(4.2, 0.75), std({ map: boardTex(), roughness: 0.6 })); gateSign.position.set(0, 4.4, FRONT + 0.2); G.add(gateSign);
+    const gateSign = new T.Mesh(new T.PlaneGeometry(4.2, 0.75), std({ map: boardTex(true), roughness: 0.6 })); gateSign.position.set(0, 4.4, FRONT + 0.2); G.add(gateSign);
     // open iron gates swung inward
     for (const sx of [-1, 1]) {
       const gate = new T.Group(); gate.position.set(sx * 2.45, GROUND, FRONT - 0.1); gate.rotation.y = sx * 1.25; G.add(gate);
