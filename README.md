@@ -102,9 +102,11 @@ The watching students use two rigged child avatars (in modern tees, hoodies and 
 [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox)
 (MIT licence, copy in `src/assets/students/LICENSE-Rocketbox.txt`). The original FBX files and
 2048px TGA textures were converted with `node scripts/convert-rocketbox.mjs <download-dir>` into
-~2 MB GLB files (1024px JPEG colour + normal maps, specular maps dropped).
+GLB files (1024px JPEG colour + normal maps, specular maps dropped), then shrunk to ~0.9 MB each with
+glTF-Transform (`weld`, `dedup`, `prune`, `quantize`, vertex colours removed). Quantized meshes load
+with the stock `GLTFLoader`; no decoder is needed.
 
-At load time `src/audience.js` recolours each model's textures once (skin tone, hair, shirt) to give
-eight variants, and drives the spine, head and arm bones from a hidden procedural rig, so the existing
+At load time `src/audience.js` recolours each model's textures once (skin tone, hair, shirt, trousers,
+sleeves) into nine variants, assigned so neighbours differ,, and drives the spine, head and arm bones from a hidden procedural rig, so the existing
 cheer, gasp, groan and clap reactions apply. If the models fail to load, the procedural students
 remain. Background desks are instanced complete desk-and-bench units (`src/furniture.js`).

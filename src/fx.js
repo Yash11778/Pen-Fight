@@ -282,7 +282,7 @@ export class Trail {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
-    this.points = new THREE.Points(geo, new THREE.PointsMaterial({ map: dotTex(), size: 0.016, vertexColors: true, transparent: true, depthWrite: false }));
+    this.points = new THREE.Points(geo, new THREE.PointsMaterial({ map: (Trail.dot ||= dotTex()), size: 0.016, vertexColors: true, transparent: true, depthWrite: false }));
     this.points.frustumCulled = false;
     scene.add(this.points);
     this.last = null;
@@ -301,7 +301,7 @@ export class Trail {
     this.points.geometry.attributes.color.needsUpdate = true;
   }
 
-  dispose(scene) { scene.remove(this.points); this.points.geometry.dispose(); }
+  dispose(scene) { scene.remove(this.points); this.points.geometry.dispose(); this.points.material.dispose(); } // the dot texture is shared
 }
 
 /** Dotted guess of where the flick will slide to, painted on the bench. */

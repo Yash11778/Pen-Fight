@@ -611,9 +611,15 @@ export class Audience {
     }));
     if (this.disposed) return;
     this.sources = got;
+    // outfits: the least-used colour that no nearby classmate is already wearing
+    const used = new Array(VARIANTS.length).fill(0), pick = [];
     this.kids.forEach((k, i) => {
+      const near = new Set(); for (let j = 0; j < i; j++) if (this.kids[j].root.position.distanceTo(k.root.position) < 1.0) near.add(pick[j]);
+      let best = 0, score = Infinity;
+      for (let v = 0; v < VARIANTS.length; v++) { const sc = used[v] + (near.has(v) ? 100 : 0) + ((v + i) % 3) * 0.1; if (sc < score) { score = sc; best = v; } }
+      pick[i] = best; used[best]++;
       const pool = MODELS[k.look.girl ? 'girl' : 'boy'].filter((n) => got[n]);
-      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], (i * 5 + (k.look.girl ? 0 : 4)) % VARIANTS.length)); }
+      if (pool.length) { const n = pool[(i >> 1) % pool.length]; this.attachModel(k, got[n], this.variant(n, got[n], best)); }
     });
     this.setShadows(this.detail === 'high' || (!this.low && this.detail !== 'low'));
   }
@@ -692,7 +698,9 @@ export class Audience {
     const p = head.getWorldPosition(new THREE.Vector3()); k.root.worldToLocal(p);
     const g = new THREE.Mesh(this.plaitGeo, this.plaitMat);
     g.position.set(p.x, p.y + 0.05, p.z - 0.07);
-    k.root.add(g); head.attach(g);
+    k.root.add(g); g.updateMatrixWorld(true);
+    // remember where it is tied on the head; it then hangs straight down from there whatever the head does
+    k.plait = { g, head, tie: head.worldToLocal(g.getWorldPosition(new THREE.Vector3())) };
     g.castShadow = true; k.casters.push(g);
   }
 
@@ -850,6 +858,11 @@ export class Audience {
     k.mouth.scale.set(0.011 * (0.6 + m * 0.4), 0.002 + m * 0.009, 0.004);
     k.mouth.visible = m > 0.05 && !k.model;
     if (k.model) { for (const l of k.lids) l.visible = false; this.driveModel(k); }
+    if (k.plait) {
+      const { g, head, tie } = k.plait;
+      g.position.copy(tie); head.localToWorld(g.position); k.root.worldToLocal(g.position);
+      g.rotation.set(0.06, k.neck.rotation.y * 0.8, 0);
+    }
   }
 
   updateFlash(k, dt) {
