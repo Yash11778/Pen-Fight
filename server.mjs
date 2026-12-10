@@ -5,11 +5,12 @@ import {WebSocketServer} from 'ws';
 import {initPhysics,createMatch,stepMatch,fire,PENS} from './src/physics3d.js';
 import {handleApi,profileFromToken,recordOnline} from './profiles.mjs';
 await initPhysics();
-const PUBLIC=new Set(['/favicon.svg','/og-image.jpg','/site.webmanifest']);
+const PUBLIC=new Set(['/favicon.svg','/logo.svg','/og-image.jpg','/site.webmanifest','/favicon-48.png','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/icon-maskable-512.png']);
 const TYPES={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',webp:'image/webp',png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',glb:'model/gltf-binary',webmanifest:'application/manifest+json',json:'application/json'};
 const BUILT=new Date().toISOString().slice(0,10); // the sitemap's last-modified date: when this version started
 const server=http.createServer(async(req,res)=>{
-  const path=req.url.split('?')[0];
+  let path=req.url.split('?')[0];
+  if(path==='/favicon.ico')path='/favicon-48.png'; // browsers ask for this by default
   if(path==='/health') return res.end('ok');
   if(path.startsWith('/api/')) return handleApi(req,res,path);
   if(path==='/' && !ownerOf(req))res.setHeader('Set-Cookie','penPlayer='+randomBytes(24).toString('hex')+'; Path=/; HttpOnly; SameSite=Lax'+(req.headers['x-forwarded-proto']==='https'?'; Secure':''));

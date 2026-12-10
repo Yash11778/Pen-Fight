@@ -85,7 +85,7 @@ export default function App() {
       {online && !loaded && <button className="home-menu" onClick={home}>Loading bench… · Home</button>}
       {!online && !journey && phase==='idle' && menu==='profile' && <ProfilePanel onBack={home} />}
       {!online && !journey && phase==='idle' && menu!=='local' && menu!=='profile' && <main className="home-menu">
-        <small className="school-label">AFTER THE LAST BELL</small><h1>{menu==='home'?'Pen Fight':menu==='play'?'Play':'Settings'}</h1>
+        <small className="school-label">AFTER THE LAST BELL</small><h1>{menu==='home'?<><img className="brand-logo" src="/logo.svg" alt="" width="56" height="56"/>Pen Fight</>:menu==='play'?'Play':'Settings'}</h1>
         {menu==='home'?<><p>One bench. Two pens. Your move.</p>
         <button className="profile-chip" onClick={()=>setMenu('profile')}>
           {profile?<><Avatar name={profile.username} color={profile.avatar} size={30}/><span><b>{profile.username}</b><small>{profile.stats.wins} wins · Profile & leaderboard</small></span></>
