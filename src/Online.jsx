@@ -63,7 +63,7 @@ export default function Online({game,leave,mode,identity}){
     <h1>{room?.phase==='over'?(room.result.draw?'Draw!':room.result.winner===seat?'You win!':(room.names?.[1-seat]||'Opponent')+' wins!'):room?(room.quick?'Quick Match':'Room code '+room.code):mode==='quick'?'Quick Match':'Friends'}</h1>
     <p role="status">{status}</p>
     {!room?(mode==='quick'?null:joining?<form onSubmit={e=>{e.preventDefault();connect({type:'join',code});}}>
-      <input autoFocus aria-label="Room code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="0000" required value={code} onChange={e=>setCode(e.target.value.trim())}/><button disabled={!!request}>Join match</button></form>:
+      <input autoFocus aria-label="Room code" inputMode="numeric" pattern="[0-9]{4}" placeholder="0000" required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,4))}/><button disabled={!!request}>Join match</button></form>:
       <><button disabled={!!request} onClick={()=>connect({type:'create'})}>Create room</button>
       <button disabled={!!request} onClick={()=>setJoining(true)}>Join room</button></>):
       room.phase==='over'?<button onClick={()=>send({type:'rematch'})}>Rematch</button>:<>
