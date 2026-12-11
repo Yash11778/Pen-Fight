@@ -69,7 +69,7 @@ export default function Online({game,leave,mode,identity}){
       <input autoFocus aria-label="Room code" inputMode="numeric" pattern="[0-9]{4}" placeholder="0000" required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,4))}/><button disabled={!!request}>Join match</button></form>:
       <><button disabled={!!request} onClick={()=>connect({type:'create'})}>Create room</button>
       <button disabled={!!request} onClick={()=>setJoining(true)}>Join room</button></>):
-      room.phase==='over'?<button onClick={()=>send({type:'rematch'})}>Rematch</button>:<>
+      room.phase==='over'?<button autoFocus onClick={()=>send({type:'rematch'})}>Rematch</button>:<>
       {!room.quick && <button onClick={async()=>{try{await navigator.clipboard.writeText(room.code);setCopied(true);}catch{notify('Select the four digits above to copy.');}}}>{copied?'Copied':'Copy code'}</button>}
       <div className="lobby-characters">{[0,1,2,3].map(i=><button key={i} disabled={room.ready[seat]} aria-label={`Character ${i+1}`} aria-pressed={character===i} onClick={()=>{setCharacter(i);localStorage.penCharacters=JSON.stringify([i,1]);}}><Student index={i}/></button>)}</div>
       <label>Display name<input aria-label="Your display name" maxLength={16} disabled={room.ready[seat]} value={displayName} onChange={e=>{setDisplayName(e.target.value);localStorage.penFightNames=JSON.stringify([e.target.value,'']);}}/></label>

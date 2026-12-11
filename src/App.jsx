@@ -136,7 +136,7 @@ export default function App() {
               <img className="win-pen" alt="" src={renderPenPreview(picks[result.winner], PLAYER_COLORS[result.winner])} />
               <p className="sub">{nameOf(1 - result.winner)}'s pen fell off the bench.</p>
             </>)}
-            <button className="primary" onClick={start}>Play again</button>
+            <button className="primary" autoFocus onClick={start}>Play again</button>
             <button className="link" onClick={() => gameRef.current.toMenu()}>Change pens</button><button className="link" onClick={()=>{gameRef.current.toMenu();home();}}>Home</button>
           </div>
         </div>
