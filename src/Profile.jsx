@@ -49,9 +49,9 @@ function SignIn() {
 }
 
 function Leaderboard({ me }) {
-  const [rows, setRows] = useState(null), [error, setError] = useState('');
-  useEffect(() => { leaderboard().then((d) => setRows(d.players), (e) => setError(e.message)); }, []);
-  if (error) return <p className="error">{error}</p>;
+  const [rows, setRows] = useState(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
+  useEffect(() => { setError(''); setRows(null); leaderboard().then((d) => setRows(d.players), (e) => setError(e.message || 'Could not load the leaderboard.')); }, [attempt]);
+  if (error) return <><p className="error" role="alert">{error}</p><button className="primary" onClick={() => setAttempt((n) => n + 1)}>Try again</button></>;
   if (!rows) return <p className="fine">Loading…</p>;
   if (!rows.length) return <p className="fine">No online matches yet. Win one to top the board!</p>;
   return (
