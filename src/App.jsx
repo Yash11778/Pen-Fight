@@ -67,6 +67,13 @@ export default function App() {
   const home=()=>{setJourney(null);setOnline(null);setMenu('home');if(gameRef.current){gameRef.current.toMenu();gameRef.current.school.mode='home';}};
   const enter=(mode)=>{if(!loaded)return;setJourney(mode);};
   const { phase, turn, result } = state;
+  // Escape steps back to the home menu from Play, Settings, Profile and the pen picker
+  useEffect(()=>{
+    if(online||journey||phase!=='idle'||menu==='home')return;
+    const onKey=(e)=>{if(e.key==='Escape'&&!e.target.closest?.('input,select,textarea'))home();};
+    addEventListener('keydown',onKey);
+    return ()=>removeEventListener('keydown',onKey);
+  },[online,journey,phase,menu]);
   const playing = phase === 'aim' || phase === 'moving';
 
   return (
