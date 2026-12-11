@@ -18,6 +18,9 @@ export default function Online({game,leave,mode,identity}){
   useEffect(()=>{if(game.current.phase==='idle')game.current.school.mode='pens';},[]);
   useEffect(()=>{game.current.inspectedPen=pick;},[pick]);
   useEffect(()=>{if(room?.board&&previous.current==='lobby')setIntro(true);previous.current=room?.phase;},[room?.phase]);
+  // flag the browser tab when it's your move, so a player who switched tabs while waiting notices
+  const myMove=!!room?.board&&room.phase!=='over'&&room.turn===seat;
+  useEffect(()=>{if(!myMove)return;const original=document.title;document.title='● Your turn · Pen Fight';return()=>{document.title=original;};},[myMove]);
   function send(data){
     if(socket.current?.readyState===WebSocket.OPEN)socket.current.send(JSON.stringify({...data,revision:latest.current?.revision}));
   }
