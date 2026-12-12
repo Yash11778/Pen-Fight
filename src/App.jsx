@@ -75,6 +75,13 @@ export default function App() {
     return ()=>removeEventListener('keydown',onKey);
   },[online,journey,phase,menu]);
   const playing = phase === 'aim' || phase === 'moving';
+  // M toggles sound during a match
+  useEffect(()=>{
+    if(phase==='idle')return;
+    const onKey=(e)=>{if((e.key==='m'||e.key==='M')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest?.('input,select,textarea'))toggleMute();};
+    addEventListener('keydown',onKey);
+    return ()=>removeEventListener('keydown',onKey);
+  },[phase,muted]);
 
   return (
     <div className="app">
@@ -83,7 +90,7 @@ export default function App() {
       {!online && phase==='intro' && <MatchIntro names={[nameOf(0),nameOf(1)]} characters={characters} pens={picks.map(p=>PENS[p].name)}/>}
 
       {phase !== 'idle' && (
-        <button className="mute" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
+        <button className="mute" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} title={(muted ? 'Unmute' : 'Mute') + ' (M)'}>
           {muted ? '🔇' : '🔊'}
         </button>
       )}
