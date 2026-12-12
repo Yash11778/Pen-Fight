@@ -96,7 +96,7 @@ export default function ProfilePanel({ onBack }) {
             <div className="stat-grid">
               <span><b>{s.wins}</b>Online wins</span>
               <span><b>{s.losses}</b>Losses</span>
-              <span><b>{rate}%</b>Win rate</span>
+              <span><b>{s.played?rate+'%':'—'}</b>Win rate</span>
               <span><b>{s.best}</b>Best streak</span>
               <span><b>{s.streak}</b>Current streak</span>
               <span><b>{s.local.played}</b>Local games</span>
