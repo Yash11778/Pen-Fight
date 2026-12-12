@@ -75,6 +75,9 @@ export class Game3D {
     this.resize();
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
+    // music and room sounds go quiet while the tab is in the background
+    this._onVisibility = () => { if (this.audio) document.hidden ? this.audio.suspend() : this.audio.resume(); };
+    document.addEventListener('visibilitychange', this._onVisibility);
     this.bindInput();
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.loop(t));
@@ -84,6 +87,7 @@ export class Game3D {
     cancelAnimationFrame(this.raf);
     this.clearMatch();
     window.removeEventListener('resize', this._onResize);
+    document.removeEventListener('visibilitychange', this._onVisibility);
     this.music?.dispose(); this.audio?.close();
     this.scene.traverse(o=>{o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});
     this.renderer.dispose();
