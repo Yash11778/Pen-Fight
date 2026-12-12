@@ -30,9 +30,10 @@ function SignIn() {
         <button type="button" role="tab" aria-selected={mode === 'create'} onClick={() => { setMode('create'); setError(''); }}>Create profile</button>
       </div>
       <label>Username<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username"
+        autoCapitalize="none" autoCorrect="off" spellCheck={false}
         maxLength={16} pattern="[A-Za-z0-9_]{3,16}" title="3–16 letters, numbers or _" required /></label>
       <label>4-digit PIN<input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-        type="password" inputMode="numeric" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} pattern="\d{4}" required /></label>
+        type="password" inputMode="numeric" enterKeyHint="go" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} pattern="\d{4}" required /></label>
       {mode === 'create' && (
         <div className="swatches" role="radiogroup" aria-label="Student avatar">
           {AVATAR_COLORS.slice(0,4).map((c, i) => (
