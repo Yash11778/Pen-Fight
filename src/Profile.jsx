@@ -53,7 +53,7 @@ function Leaderboard({ me }) {
   const [rows, setRows] = useState(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
   useEffect(() => { setError(''); setRows(null); leaderboard().then((d) => setRows(d.players), (e) => setError(e.message || 'Could not load the leaderboard.')); }, [attempt]);
   if (error) return <><p className="error" role="alert">{error}</p><button className="primary" onClick={() => setAttempt((n) => n + 1)}>Try again</button></>;
-  if (!rows) return <p className="fine">Loading…</p>;
+  if (!rows) return <p className="fine" role="status" aria-busy="true">Loading the leaderboard…</p>;
   if (!rows.length) return <p className="fine">No online matches yet. Win one to top the board!</p>;
   return (
     <ol className="board">
@@ -122,7 +122,7 @@ export default function ProfilePanel({ onBack }) {
               <p className="caution">− {PENS[p.pen].weakness}</p>
             </div></fieldset>
             <p role="status" className="fine">{saving?'Saving your player card…':'Your favourite pen is selected automatically.'}</p>
-            {error && <p className="error">{error}</p>}
+            {error && <p className="error" role="alert">{error}</p>}
             <button className="link" onClick={signOut}>Log out</button>
           </div>
         )}
