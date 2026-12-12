@@ -7,6 +7,7 @@ import {handleApi,profileFromToken,recordOnline} from './profiles.mjs';
 await initPhysics();
 const PUBLIC=new Set(['/favicon.svg','/logo.svg','/og-image.jpg','/site.webmanifest','/favicon-48.png','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/icon-maskable-512.png']);
 const TYPES={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',webp:'image/webp',png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',glb:'model/gltf-binary',webmanifest:'application/manifest+json',json:'application/json'};
+const PAGES=['how-to-play','pen-fight-game','faq']; // static guide pages built by scripts/build-pages.mjs
 const BUILT=new Date().toISOString().slice(0,10); // the sitemap's last-modified date: when this version started
 const server=http.createServer(async(req,res)=>{
   let path=req.url.split('?')[0];
@@ -17,8 +18,10 @@ const server=http.createServer(async(req,res)=>{
   // search engines: robots.txt and a sitemap, built from the address the site is served on
   const origin=process.env.SITE_URL||((req.headers['x-forwarded-proto']||'http')+'://'+(req.headers.host||'localhost'));
   if(path==='/robots.txt'){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /play\n\nSitemap: ${origin}/sitemap.xml\n`);}
-  if(path==='/sitemap.xml'){res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${BUILT}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n    <image:image><image:loc>${origin}/og-image.jpg</image:loc></image:image>\n  </url>\n</urlset>\n`);}
-  const file=path==='/'?'index.html':/^\/assets\/[\w.-]+$/.test(path)?path.slice(1):PUBLIC.has(path)?path.slice(1):null;
+  if(path==='/sitemap.xml'){res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n  <url>\n    <loc>${origin}/</loc>\n    <lastmod>${BUILT}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n    <image:image><image:loc>${origin}/og-image.jpg</image:loc></image:image>\n  </url>\n${PAGES.map(p=>`  <url>\n    <loc>${origin}/${p}</loc>\n    <lastmod>${BUILT}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>\n  </url>\n`).join('')}</urlset>\n`);}
+  if(PAGES.includes(path.slice(1,-5))&&path.endsWith('.html')){res.writeHead(301,{Location:path.slice(0,-5)});return res.end();} // one address per page
+  if(PAGES.includes(path.slice(1)))path+='.html';
+  const file=path==='/'?'index.html':/^\/assets\/[\w.-]+$/.test(path)?path.slice(1):PUBLIC.has(path)||PAGES.includes(path.slice(1,-5))?path.slice(1):null;
   try {
     if(!file) throw Error();
     const data=await readFile(new URL('./dist/'+file,import.meta.url));
