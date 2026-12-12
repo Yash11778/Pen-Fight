@@ -14,6 +14,7 @@ export default function Online({game,leave,mode,identity}){
   const [code,setCode]=useState(''),[status,notify]=useState(''),[room,setRoom]=useState(null);
   const [seat,setSeat]=useState(0),[pick,setPick]=useState('ballpoint');
   const [copied,setCopied]=useState(false);
+  useEffect(()=>{if(!copied)return;const t=setTimeout(()=>setCopied(false),2000);return()=>clearTimeout(t);},[copied]);
   const socket=useRef(),latest=useRef();
   useEffect(()=>{if(game.current.phase==='idle')game.current.school.mode='pens';},[]);
   useEffect(()=>{game.current.inspectedPen=pick;},[pick]);
