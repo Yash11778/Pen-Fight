@@ -14,7 +14,9 @@ export default function Online({game,leave,mode,identity}){
   const [code,setCode]=useState(''),[status,notify]=useState(''),[room,setRoom]=useState(null);
   const [seat,setSeat]=useState(0),[pick,setPick]=useState('ballpoint');
   const [copied,setCopied]=useState(false);
+  const [linkCopied,setLinkCopied]=useState(false);
   useEffect(()=>{if(!copied)return;const t=setTimeout(()=>setCopied(false),2000);return()=>clearTimeout(t);},[copied]);
+  useEffect(()=>{if(!linkCopied)return;const t=setTimeout(()=>setLinkCopied(false),2000);return()=>clearTimeout(t);},[linkCopied]);
   const socket=useRef(),latest=useRef();
   useEffect(()=>{if(game.current.phase==='idle')game.current.school.mode='pens';},[]);
   useEffect(()=>{game.current.inspectedPen=pick;},[pick]);
@@ -72,6 +74,7 @@ export default function Online({game,leave,mode,identity}){
       <button disabled={!!request} onClick={()=>setJoining(true)}>Join room</button></>):
       room.phase==='over'?<button autoFocus onClick={()=>send({type:'rematch'})}>Rematch</button>:<>
       {!room.quick && <button onClick={async()=>{try{await navigator.clipboard.writeText(room.code);setCopied(true);}catch{notify('Select the four digits above to copy.');}}}>{copied?'Copied':'Copy code'}</button>}
+      {!room.quick && <button onClick={async()=>{const url=new URL('/?room='+room.code,location.href).href;try{if(navigator.share)await navigator.share({title:'Pen Fight',text:'Join my Pen Fight room '+room.code,url});else{await navigator.clipboard.writeText(url);setLinkCopied(true);}}catch(e){if(e?.name!=='AbortError')notify('Share the room code '+room.code+' with your friend.');}}}>{linkCopied?'Link copied':'Share invite link'}</button>}
       <div className="lobby-characters">{[0,1,2,3].map(i=><button key={i} disabled={room.ready[seat]} aria-label={`Character ${i+1}`} aria-pressed={character===i} onClick={()=>{setCharacter(i);localStorage.penCharacters=JSON.stringify([i,1]);}}><Student index={i}/></button>)}</div>
       <label>Display name<input aria-label="Your display name" maxLength={16} disabled={room.ready[seat]} value={displayName} onChange={e=>{setDisplayName(e.target.value);localStorage.penFightNames=JSON.stringify([e.target.value,'']);}}/></label>
       <label>Your pen <select value={room.ready[seat]?room.picks[seat]:pick} disabled={room.ready[seat]} onChange={e=>setPick(e.target.value)}>{Object.values(PENS).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
